@@ -241,10 +241,11 @@ def get_whatsapp_contact_media(phone: str) -> dict:
     Recupera l'elenco dei media/documenti ricevuti via WhatsApp dal contatto specificato.
     """
     try:
+        from urllib.parse import quote
         clean = (phone or "").strip()
         if not clean:
             return {"success": True, "files": []}
-        r = requests.get(f"{GATEWAY_BASE}/api/media/contact/{clean}", timeout=8)
+        r = requests.get(f"{GATEWAY_BASE}/api/media/contact/{quote(clean, safe='')}", timeout=8)
         if r.status_code == 200:
             return r.json()
         return {"success": True, "files": []}
@@ -257,8 +258,14 @@ def fetch_whatsapp_media_file(phone: str, filename: str) -> bytes:
     Recupera i byte di un file media scaricato dal contatto specificato.
     """
     try:
+        from urllib.parse import quote
         clean = (phone or "").strip()
-        r = requests.get(f"{GATEWAY_BASE}/api/media/contact/{clean}/file/{filename}", timeout=15)
+        if not clean or not filename:
+            return b""
+        r = requests.get(
+            f"{GATEWAY_BASE}/api/media/contact/{quote(clean, safe='')}/file/{quote(filename, safe='')}",
+            timeout=15,
+        )
         if r.status_code == 200:
             return r.content
         return b""

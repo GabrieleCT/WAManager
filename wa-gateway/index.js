@@ -220,24 +220,70 @@ async function connectToWhatsApp() {
 
             const remoteJid = msg.key.remoteJid || '';
 
-            // Estrazione sicura del messaggio interno
+            // Estrazione sicura del messaggio interno (gestisce wrapper annidati)
             let innerMsg = msg.message;
-            if (innerMsg.ephemeralMessage) innerMsg = innerMsg.ephemeralMessage.message;
-            if (innerMsg.viewOnceMessage) innerMsg = innerMsg.viewOnceMessage.message;
-            if (innerMsg.viewOnceMessageV2) innerMsg = innerMsg.viewOnceMessageV2.message;
-            if (innerMsg.documentWithCaptionMessage) innerMsg = innerMsg.documentWithCaptionMessage.message;
+            for (let depth = 0; depth < 6 && innerMsg; depth++) {
+                if (innerMsg.ephemeralMessage?.message) {
+                    innerMsg = innerMsg.ephemeralMessage.message;
+                } else if (innerMsg.viewOnceMessage?.message) {
+                    innerMsg = innerMsg.viewOnceMessage.message;
+                } else if (innerMsg.viewOnceMessageV2?.message) {
+                    innerMsg = innerMsg.viewOnceMessageV2.message;
+                } else if (innerMsg.viewOnceMessageV2Extension?.message) {
+                    innerMsg = innerMsg.viewOnceMessageV2Extension.message;
+                } else if (innerMsg.documentWithCaptionMessage?.message) {
+                    innerMsg = innerMsg.documentWithCaptionMessage.message;
+                } else if (innerMsg.editedMessage?.message) {
+                    innerMsg = innerMsg.editedMessage.message;
+                } else {
+                    break;
+                }
+            }
 
             // Salva allegati multimediali (immagini e documenti) inviati dagli allievi (chat 1:1 o gruppi)
             try {
                 const isIncoming = !msg.key.fromMe;
                 const hasMedia = innerMsg && (innerMsg.imageMessage || innerMsg.documentMessage);
                 if (isIncoming && hasMedia) {
-                    let sender = msg.key.participant || remoteJid;
+                    const sender = msg.key.participant || remoteJid;
+                    const altJid = msg.key.participant ? msg.key.participantAlt : msg.key.remoteJidAlt;
                     let realPhone = sender;
-                    if (realPhone.includes('@lid') && lidToPhoneMap.has(realPhone)) {
-                        realPhone = lidToPhoneMap.get(realPhone);
+
+                    if (altJid && !String(altJid).includes('@lid')) {
+                        realPhone = altJid;
+                        if (sender && sender.includes('@lid') && !lidToPhoneMap.has(sender)) {
+                            lidToPhoneMap.set(sender, altJid);
+                            saveLidCache();
+                        }
+                    } else if (realPhone && realPhone.includes('@lid')) {
+                        if (lidToPhoneMap.has(realPhone)) {
+                            realPhone = lidToPhoneMap.get(realPhone);
+                        } else if (sock?.signalRepository?.lidMapping?.getPNForLID) {
+                            try {
+                                const pn = await sock.signalRepository.lidMapping.getPNForLID(realPhone);
+                                if (pn) {
+                                    realPhone = pn;
+                                    lidToPhoneMap.set(sender, pn);
+                                    saveLidCache();
+                                }
+                            } catch (_) {}
+                        }
+                        if (realPhone && realPhone.includes('@lid') && remoteJid.includes('@g.us')) {
+                            try {
+                                const groupMeta = await getCachedGroupMetadata(remoteJid);
+                                const p = groupMeta?.participants?.find(part => part.id === sender || part.lid === sender);
+                                const actualNumber = p?.phoneNumber || (p?.id && !p.id.includes('@lid') ? p.id : null);
+                                if (actualNumber) {
+                                    realPhone = actualNumber;
+                                    lidToPhoneMap.set(sender, actualNumber);
+                                    saveLidCache();
+                                }
+                            } catch (_) {}
+                        }
                     }
-                    let cleanPhone = String(realPhone || '').split('@')[0].replace(/\D/g, '');
+
+                    let cleanPhone = String(realPhone || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+                    if (cleanPhone.startsWith('00')) cleanPhone = cleanPhone.slice(2);
                     if (cleanPhone) {
                         const contactMediaDir = path.join(INBOUND_MEDIA_DIR, cleanPhone);
                         if (!fs.existsSync(contactMediaDir)) {
@@ -245,19 +291,28 @@ async function connectToWhatsApp() {
                         }
                         const isDoc = !!innerMsg.documentMessage;
                         const mediaMsg = isDoc ? innerMsg.documentMessage : innerMsg.imageMessage;
+                        const mimeLower = String(mediaMsg.mimetype || '').toLowerCase();
                         let ext = 'jpg';
                         if (isDoc) {
-                            const origName = mediaMsg.fileName || '';
-                            if (origName.includes('.')) {
-                                ext = origName.split('.').pop().toLowerCase();
-                            } else if (mediaMsg.mimetype === 'application/pdf') {
+                            const origName = String(mediaMsg.fileName || '').trim();
+                            const rawExt = origName.includes('.') ? origName.split('.').pop().trim().toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+                            if (rawExt) {
+                                ext = rawExt;
+                            } else if (mimeLower.includes('pdf')) {
                                 ext = 'pdf';
+                            } else if (mimeLower.includes('png')) {
+                                ext = 'png';
+                            } else if (mimeLower.includes('webp')) {
+                                ext = 'webp';
+                            } else if (mimeLower.includes('jpeg') || mimeLower.includes('jpg')) {
+                                ext = 'jpg';
                             } else {
                                 ext = 'bin';
                             }
-                        } else if (mediaMsg.mimetype) {
-                            if (mediaMsg.mimetype.includes('png')) ext = 'png';
-                            else if (mediaMsg.mimetype.includes('webp')) ext = 'webp';
+                        } else if (mimeLower) {
+                            if (mimeLower.includes('png')) ext = 'png';
+                            else if (mimeLower.includes('webp')) ext = 'webp';
+                            else if (mimeLower.includes('pdf')) ext = 'pdf';
                             else ext = 'jpg';
                         }
                         const msgTimestamp = Number(msg.messageTimestamp) ? Number(msg.messageTimestamp) * 1000 : Date.now();
@@ -1442,28 +1497,63 @@ app.all(['/api/groups/resolve', '/api/groups/resolve/'], async (req, res) => {
     }
 });
 
-// Endpoint per elencare i media ricevuti da un contatto (per il wizard di importazione documenti)
-app.get('/api/media/contact/:phone', (req, res) => {
-    try {
-        let cleanPhone = String(req.params.phone || '').split('@')[0].replace(/\D/g, '');
-        if (cleanPhone.startsWith('00')) cleanPhone = cleanPhone.slice(2);
-        if (cleanPhone.length in [9, 10] && cleanPhone.startsWith('3')) cleanPhone = '39' + cleanPhone;
+function normalizeMediaPhoneDigits(rawPhone) {
+    let cleanPhone = String(rawPhone || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+    if (cleanPhone.startsWith('00')) cleanPhone = cleanPhone.slice(2);
+    if ((cleanPhone.length === 9 || cleanPhone.length === 10) && cleanPhone.startsWith('3')) {
+        cleanPhone = '39' + cleanPhone;
+    }
+    return cleanPhone;
+}
 
-        const candidateFolders = new Set();
-        candidateFolders.add(cleanPhone);
-        if (cleanPhone.startsWith('39')) {
-            candidateFolders.add(cleanPhone.slice(2));
-        } else {
-            candidateFolders.add('39' + cleanPhone);
+function getCandidateMediaFolders(rawPhone) {
+    const cleanPhone = normalizeMediaPhoneDigits(rawPhone);
+    const candidateFolders = new Set();
+    if (!cleanPhone) return { cleanPhone, folders: [] };
+
+    candidateFolders.add(cleanPhone);
+    if (cleanPhone.startsWith('39')) {
+        candidateFolders.add(cleanPhone.slice(2));
+    } else {
+        candidateFolders.add('39' + cleanPhone);
+    }
+
+    // Fallback inverso: include eventuali cartelle salvate sotto il LID corrispondente al numero
+    for (const [lid, mapped] of lidToPhoneMap.entries()) {
+        const mappedClean = normalizeMediaPhoneDigits(mapped);
+        if (mappedClean && mappedClean === cleanPhone) {
+            const lidDigits = String(lid || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+            if (lidDigits) candidateFolders.add(lidDigits);
+        }
+    }
+
+    return { cleanPhone, folders: Array.from(candidateFolders) };
+}
+
+// Endpoint per elencare i media ricevuti da un contatto (per il wizard di importazione documenti)
+app.get('/api/media/contact/:phone', async (req, res) => {
+    try {
+        const { cleanPhone, folders } = getCandidateMediaFolders(req.params.phone);
+        const candidateSet = new Set(folders);
+
+        // Prova anche a risolvere il LID dal repository interno di Baileys, se disponibile
+        if (cleanPhone && sock?.signalRepository?.lidMapping?.getLIDForPN) {
+            try {
+                const lid = await sock.signalRepository.lidMapping.getLIDForPN(`${cleanPhone}@s.whatsapp.net`);
+                const lidDigits = String(lid || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+                if (lidDigits) candidateSet.add(lidDigits);
+            } catch (_) {}
         }
 
         const results = [];
-        for (const f of candidateFolders) {
+        const seenIds = new Set();
+        for (const f of candidateSet) {
             const dir = path.join(INBOUND_MEDIA_DIR, f);
             if (fs.existsSync(dir)) {
                 const files = fs.readdirSync(dir);
                 for (const file of files) {
-                    if (file.endsWith('.meta.json')) continue;
+                    if (file.endsWith('.meta.json') || seenIds.has(file)) continue;
+                    seenIds.add(file);
                     const fullPath = path.join(dir, file);
                     const stats = fs.statSync(fullPath);
                     let meta = null;
@@ -1474,8 +1564,9 @@ app.get('/api/media/contact/:phone', (req, res) => {
                         } catch (_) {}
                     }
                     const ext = path.extname(file).toLowerCase();
-                    const isImage = ['.jpg', '.jpeg', '.png', '.webp', '.bmp'].includes(ext);
-                    const isPdf = ext === '.pdf';
+                    const mimeLower = String(meta?.mimetype || '').toLowerCase();
+                    const isImage = ['.jpg', '.jpeg', '.png', '.webp', '.bmp'].includes(ext) || mimeLower.startsWith('image/');
+                    const isPdf = ext === '.pdf' || mimeLower.includes('pdf');
                     results.push({
                         id: file,
                         fileName: meta?.fileName || file,
@@ -1500,17 +1591,21 @@ app.get('/api/media/contact/:phone', (req, res) => {
 });
 
 // Endpoint per scaricare un singolo file media ricevuto da un contatto
-app.get('/api/media/contact/:phone/file/:filename', (req, res) => {
+app.get('/api/media/contact/:phone/file/:filename', async (req, res) => {
     try {
-        let cleanPhone = String(req.params.phone || '').split('@')[0].replace(/\D/g, '');
+        const { cleanPhone, folders } = getCandidateMediaFolders(req.params.phone);
+        const candidateSet = new Set(folders);
+        if (cleanPhone && sock?.signalRepository?.lidMapping?.getLIDForPN) {
+            try {
+                const lid = await sock.signalRepository.lidMapping.getLIDForPN(`${cleanPhone}@s.whatsapp.net`);
+                const lidDigits = String(lid || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+                if (lidDigits) candidateSet.add(lidDigits);
+            } catch (_) {}
+        }
+
         const filename = path.basename(req.params.filename);
-
-        const candidateFolders = [cleanPhone];
-        if (cleanPhone.startsWith('39')) candidateFolders.push(cleanPhone.slice(2));
-        else candidateFolders.push('39' + cleanPhone);
-
         let targetPath = null;
-        for (const f of candidateFolders) {
+        for (const f of candidateSet) {
             const p = path.join(INBOUND_MEDIA_DIR, f, filename);
             if (fs.existsSync(p)) {
                 targetPath = p;

@@ -1123,51 +1123,51 @@ class AllievoViewSet(viewsets.ModelViewSet):
         """
         allievo = self.get_object()
 
-        # 1. Raccoglie i file: multipart o WhatsApp
-        file_bytes = None
-        file_mime = None
-        file_name = None
+        # 1. Raccoglie tutti i file candidati: multipart e/o WhatsApp
+        candidate_files = []
 
-        files = request.FILES.getlist('files')
-        if files:
-            uploaded = files[0]
-            file_bytes = uploaded.read()
-            file_mime = uploaded.content_type or 'application/octet-stream'
-            file_name = uploaded.name
+        for uploaded in request.FILES.getlist('files'):
+            b = uploaded.read()
+            if b:
+                mime = uploaded.content_type or 'application/octet-stream'
+                if b'%PDF' in b[:1024]:
+                    mime = 'application/pdf'
+                candidate_files.append((b, mime, uploaded.name))
 
-        if not file_bytes:
-            wa_files_raw = request.data.get('whatsapp_files')
-            if wa_files_raw:
-                if isinstance(wa_files_raw, str):
-                    try:
-                        import json
-                        wa_filenames = json.loads(wa_files_raw)
-                    except Exception:
-                        wa_filenames = [f.strip() for f in wa_files_raw.split(',') if f.strip()]
-                elif isinstance(wa_files_raw, list):
-                    wa_filenames = wa_files_raw
-                else:
-                    wa_filenames = []
+        wa_files_raw = request.data.get('whatsapp_files')
+        if wa_files_raw:
+            if isinstance(wa_files_raw, str):
+                try:
+                    import json
+                    wa_filenames = json.loads(wa_files_raw)
+                except Exception:
+                    wa_filenames = [f.strip() for f in wa_files_raw.split(',') if f.strip()]
+            elif isinstance(wa_files_raw, list):
+                wa_filenames = wa_files_raw
+            else:
+                wa_filenames = []
 
-                if wa_filenames:
-                    from .wa_client import fetch_whatsapp_media_file
-                    phone = (allievo.telefono or '').strip()
-                    wa_first = wa_filenames[0]
-                    file_bytes = fetch_whatsapp_media_file(phone, wa_first)
-                    file_name = wa_first
-                    ext = wa_first.split('.')[-1].lower() if '.' in wa_first else ''
-                    if ext == 'pdf':
-                        file_mime = 'application/pdf'
-                    elif ext in ('jpg', 'jpeg'):
-                        file_mime = 'image/jpeg'
-                    elif ext == 'png':
-                        file_mime = 'image/png'
+            if wa_filenames:
+                from .wa_client import fetch_whatsapp_media_file
+                phone = (allievo.telefono or '').strip()
+                for wa_name in wa_filenames:
+                    b = fetch_whatsapp_media_file(phone, wa_name)
+                    if not b:
+                        continue
+                    ext = wa_name.split('.')[-1].lower() if '.' in wa_name else ''
+                    if ext == 'pdf' or b'%PDF' in b[:1024]:
+                        mime = 'application/pdf'
+                    elif ext in ('jpg', 'jpeg') or b.startswith(b'\xff\xd8\xff'):
+                        mime = 'image/jpeg'
+                    elif ext == 'png' or b.startswith(b'\x89PNG'):
+                        mime = 'image/png'
                     elif ext == 'webp':
-                        file_mime = 'image/webp'
+                        mime = 'image/webp'
                     else:
-                        file_mime = 'application/octet-stream'
+                        mime = 'application/octet-stream'
+                    candidate_files.append((b, mime, wa_name))
 
-        if not file_bytes:
+        if not candidate_files:
             return Response({
                 'success': False,
                 'found': False,
@@ -1176,14 +1176,26 @@ class AllievoViewSet(viewsets.ModelViewSet):
 
         from .gemini_service import analizza_certificato_medico_ai
         allievo_label = f"{allievo.nome} {allievo.cognome}".strip()
-        analysis = analizza_certificato_medico_ai(
-            file_bytes=file_bytes,
-            mime_type=file_mime or 'application/octet-stream',
-            filename=file_name,
-            allievo_nome=allievo_label
-        )
+        last_analysis = None
+        for f_bytes, f_mime, f_name in candidate_files:
+            analysis = analizza_certificato_medico_ai(
+                file_bytes=f_bytes,
+                mime_type=f_mime or 'application/octet-stream',
+                filename=f_name,
+                allievo_nome=allievo_label
+            )
+            last_analysis = analysis
+            if analysis and analysis.get('found'):
+                return Response(analysis)
 
-        return Response(analysis)
+        return Response(last_analysis or {
+            'success': True,
+            'found': False,
+            'data_scadenza': None,
+            'data_scadenza_italiana': None,
+            'source': 'ocr_locale',
+            'message': 'Nessuna data di scadenza o rilascio identificata tramite OCR locale.'
+        })
 
     @action(detail=True, methods=['post'], url_path='import-documento-drive')
     def import_documento_drive(self, request, pk=None):
@@ -1270,12 +1282,39 @@ class AllievoViewSet(viewsets.ModelViewSet):
             if convert_to_pdf:
                 # Se convert_to_pdf è True, unisci tutti i file/immagini in un unico PDF
                 writer = pypdf.PdfWriter()
-                for fname, fbytes, _ in files_data:
-                    # Se è già un PDF, leggilo con pypdf
-                    if fbytes.startswith(b'%PDF'):
-                        reader = pypdf.PdfReader(io.BytesIO(fbytes))
-                        for page in reader.pages:
-                            writer.add_page(page)
+                for fname, fbytes, fmimetype in files_data:
+                    is_pdf_file = (
+                        b'%PDF' in fbytes[:1024]
+                        or (fname or '').lower().endswith('.pdf')
+                        or fmimetype == 'application/pdf'
+                    )
+                    if is_pdf_file:
+                        pdf_start = fbytes.find(b'%PDF')
+                        clean_pdf_bytes = fbytes[pdf_start:] if pdf_start > 0 else fbytes
+                        added = False
+                        try:
+                            reader = pypdf.PdfReader(io.BytesIO(clean_pdf_bytes))
+                            if reader.is_encrypted:
+                                reader.decrypt('')
+                            for page in reader.pages:
+                                writer.add_page(page)
+                            added = True
+                        except Exception as e_pypdf:
+                            logger.warning(f"pypdf non riuscito su {fname}, provo fallback pymupdf: {e_pypdf}")
+                            try:
+                                import pymupdf
+                                doc = pymupdf.open(stream=clean_pdf_bytes, filetype="pdf")
+                                if doc.needs_pass:
+                                    doc.authenticate("")
+                                repaired_buf = doc.tobytes()
+                                reader = pypdf.PdfReader(io.BytesIO(repaired_buf))
+                                for page in reader.pages:
+                                    writer.add_page(page)
+                                added = True
+                            except Exception as e_mupdf:
+                                logger.warning(f"Impossibile leggere PDF {fname} nemmeno con pymupdf: {e_mupdf}")
+                        if not added:
+                            logger.warning(f"PDF {fname} saltato durante la creazione del documento unificato.")
                     else:
                         # Tratta come immagine (JPEG, PNG, WebP, etc.)
                         try:
@@ -1287,6 +1326,12 @@ class AllievoViewSet(viewsets.ModelViewSet):
                                 writer.add_page(page)
                         except Exception as e_img:
                             logger.warning(f"Impossibile convertire file {fname} in immagine PDF: {e_img}")
+
+                if len(writer.pages) == 0:
+                    return Response({
+                        'success': False,
+                        'error': 'Impossibile leggere i file selezionati per creare il PDF (verifica che il PDF non sia protetto da password o corrotto).'
+                    }, status=status.HTTP_400_BAD_REQUEST)
 
                 final_pdf_buf = io.BytesIO()
                 writer.write(final_pdf_buf)

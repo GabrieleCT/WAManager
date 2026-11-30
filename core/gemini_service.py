@@ -344,6 +344,16 @@ def _extract_dates_from_text(text):
             except ValueError:
                 pass
 
+    # 3. YYYY-MM-DD o YYYY/MM/DD
+    for m in re.finditer(r'\b(20\d{2})\s*[\/\-]\s*(\d{1,2})\s*[\/\-]\s*(\d{1,2})\b', text):
+        try:
+            y, mth, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            if 1 <= mth <= 12 and 1 <= d <= 31 and 2000 <= y <= 2040:
+                dt = datetime.date(y, mth, d)
+                dates.append((m.start(), dt, m.group(0)))
+        except ValueError:
+            pass
+
     return sorted(dates, key=lambda x: x[0])
 
 
@@ -474,18 +484,22 @@ def analizza_certificato_medico_locale(file_bytes, mime_type='application/pdf', 
 
     extracted_text = ""
     fn_lower = (filename or '').lower()
-    is_pdf = (mime_type == 'application/pdf') or fn_lower.endswith('.pdf') or file_bytes.startswith(b'%PDF')
+    is_pdf = (mime_type == 'application/pdf') or fn_lower.endswith('.pdf') or (b'%PDF' in file_bytes[:1024])
 
     # 1. Estrazione testo nativo da PDF
     if is_pdf:
+        pdf_start = file_bytes.find(b'%PDF')
+        clean_pdf_bytes = file_bytes[pdf_start:] if pdf_start > 0 else file_bytes
         try:
             import pymupdf
-            doc = pymupdf.open(stream=file_bytes, filetype="pdf")
+            doc = pymupdf.open(stream=clean_pdf_bytes, filetype="pdf")
+            if doc.needs_pass:
+                doc.authenticate("")
             for page in doc:
                 extracted_text += page.get_text() + "\n"
 
-            # Se il PDF ha poco o nessun testo nativo (scansione), esegui OCR locale
-            if len(extracted_text.strip()) < 30 and len(doc) > 0:
+            # Se il PDF ha poco testo nativo OPPURE non contiene date nel testo nativo (es. timbro/scansione), esegui OCR locale
+            if (len(extracted_text.strip()) < 30 or not _extract_dates_from_text(extracted_text)) and len(doc) > 0:
                 ocr_res = _run_local_ocr_on_pdf_pages(doc)
                 if ocr_res:
                     extracted_text += "\n" + ocr_res
@@ -493,7 +507,9 @@ def analizza_certificato_medico_locale(file_bytes, mime_type='application/pdf', 
             logger.warning(f"pymupdf non disponibile o errore: {e}")
             try:
                 import pypdf
-                reader = pypdf.PdfReader(io.BytesIO(file_bytes))
+                reader = pypdf.PdfReader(io.BytesIO(clean_pdf_bytes))
+                if reader.is_encrypted:
+                    reader.decrypt('')
                 for page in reader.pages:
                     t = page.extract_text()
                     if t:

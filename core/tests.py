@@ -975,6 +975,77 @@ class AnalisiCertificatoMedicoTests(TestCase):
             self.allievo.refresh_from_db()
             self.assertEqual(self.allievo.scadenza_certificato_medico, date(2027, 12, 25))
 
+    def test_analizza_certificato_medico_whatsapp_multi_file(self):
+        import io
+        import pymupdf
+
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text((72, 72), "Certificato medico sportivo\nValido fino al 18/11/2027")
+        pdf_bytes = doc.tobytes()
+
+        def fake_fetch(phone, fname):
+            if fname == "1_vuoto.txt":
+                return b"Nessuna data qui"
+            if fname == "2_certificato.pdf":
+                return b"\xef\xbb\xbf" + pdf_bytes
+            return b""
+
+        with patch("core.wa_client.fetch_whatsapp_media_file", side_effect=fake_fetch):
+            res = self.client.post(
+                f"/api/allievi/{self.allievo.id}/analizza-certificato-medico/",
+                {"whatsapp_files": ["1_vuoto.txt", "2_certificato.pdf"]},
+                format="json",
+            )
+
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["success"])
+        self.assertTrue(data["found"])
+        self.assertEqual(data["data_scadenza"], "2027-11-18")
+        self.assertEqual(data["data_scadenza_italiana"], "18/11/2027")
+
+    def test_import_documento_drive_handles_encrypted_pdf(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from unittest.mock import MagicMock
+        from .models import GoogleDriveConfig
+        import io
+        import pypdf
+
+        GoogleDriveConfig.objects.all().delete()
+        GoogleDriveConfig.objects.create(
+            auth_type='oauth',
+            oauth_refresh_token='mock_token',
+            folder_certificati_id='folder_123',
+            folder_certificati_nome='Certificati'
+        )
+
+        writer = pypdf.PdfWriter()
+        writer.add_blank_page(width=72, height=72)
+        writer.encrypt("")
+        pdf_buf = io.BytesIO()
+        writer.write(pdf_buf)
+
+        with patch("core.api_views.get_google_drive_service") as mock_get_service:
+            mock_service = MagicMock()
+            mock_files = MagicMock()
+            mock_files.create.return_value.execute.return_value = {'id': 'drive_enc_1', 'name': 'enc.pdf', 'webViewLink': 'http://drive/enc'}
+            mock_service.files.return_value = mock_files
+            mock_get_service.return_value = mock_service
+
+            fake_file = SimpleUploadedFile("certificato_protetto.pdf", pdf_buf.getvalue(), content_type="application/pdf")
+            res = self.client.post(
+                f"/api/allievi/{self.allievo.id}/import-documento-drive/",
+                {
+                    'tipo_documento': 'certificati',
+                    'convert_to_pdf': 'true',
+                    'files': [fake_file],
+                },
+                format='multipart'
+            )
+            self.assertEqual(res.status_code, 200)
+            self.assertTrue(res.json()['success'])
+
 
 class LibroSociTests(TestCase):
     def setUp(self):
