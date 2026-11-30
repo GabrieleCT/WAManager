@@ -13,6 +13,7 @@ import 'pagamenti_screen.dart';
 import 'ricevute_screen.dart';
 import 'bilancio_screen.dart';
 import 'asd_screen.dart';
+import 'asd_mobile_view.dart';
 import 'login_screen.dart';
 import 'impostazioni_screen.dart';
 
@@ -147,7 +148,7 @@ class _HomeScreenState extends State<HomeScreen> {
       icon: Icons.corporate_fare_outlined,
       selectedIcon: Icons.corporate_fare,
       widget: AsdScreen(),
-      availableOnMobile: false, // Esclusa da Mobile
+      availableOnMobile: true,
     ),
     _NavItem(
       section: NavSection.impostazioni,
@@ -415,7 +416,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
-      body: isMenuSection ? _buildMobileMenuBody(context) : activeItem!.widget,
+      body: isMenuSection
+          ? _buildMobileMenuBody(context)
+          : (activeItem!.section == NavSection.asd
+              ? const AsdMobileInfoView()
+              : activeItem.widget),
       bottomNavigationBar: Builder(
         builder: (ctx) {
           int navIndex;
@@ -562,6 +567,16 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Icons.menu_book_rounded,
             primaryColor: Colors.purple.shade700,
             onTap: () => setState(() => _currentSection = NavSection.argomenti),
+          ),
+          const SizedBox(height: 10),
+
+          // Card ASD (Sola lettura + condivisione su Mobile)
+          _buildBigMenuCard(
+            title: 'ASD',
+            subtitle: 'Dati fiscali, contatti e IBAN dell\'associazione',
+            icon: Icons.corporate_fare_rounded,
+            primaryColor: Colors.brown.shade700,
+            onTap: () => setState(() => _currentSection = NavSection.asd),
           ),
           const SizedBox(height: 30),
         ],
