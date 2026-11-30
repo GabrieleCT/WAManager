@@ -143,7 +143,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Aggiungi e Invia WhatsApp'));
+    await tester.tap(find.text('Aggiungi e invia WhatsApp'));
     await tester.pumpAndSettle();
 
     expect(submittedAllievo?.id, 'a2');
@@ -238,18 +238,13 @@ void main() {
     await tester.tap(find.text('Laura Bianchi'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Aggiungi (2) e Invia WhatsApp'), findsOneWidget);
+    expect(find.text('Aggiungi (2) e invia WhatsApp'), findsOneWidget);
 
-    // Disable WhatsApp sending
-    await tester.ensureVisible(find.byType(CheckboxListTile));
-    await tester.tap(find.byType(CheckboxListTile));
-    await tester.pumpAndSettle();
-
-    // Check button updated to without WhatsApp
-    expect(find.text('Aggiungi (2) in Attesa'), findsOneWidget);
+    // Verifica presenza del tasto senza WhatsApp e invia
+    expect(find.text('Aggiungi (2) e non inviare WhatsApp'), findsOneWidget);
 
     // Submit
-    await tester.tap(find.text('Aggiungi (2) in Attesa'));
+    await tester.tap(find.text('Aggiungi (2) e non inviare WhatsApp'));
     await tester.pumpAndSettle();
 
     expect(submittedAllievi?.length, 2);
@@ -351,10 +346,10 @@ void main() {
     await tester.tap(find.text('Maria Bianchi'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Aggiungi (2) e Invia WhatsApp'), findsOneWidget);
+    expect(find.text('Aggiungi (2) e invia WhatsApp'), findsOneWidget);
 
     // Submit with WhatsApp
-    await tester.tap(find.text('Aggiungi (2) e Invia WhatsApp'));
+    await tester.tap(find.text('Aggiungi (2) e invia WhatsApp'));
     await tester.pumpAndSettle();
 
     expect(submittedAllievi?.length, 2);
