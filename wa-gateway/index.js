@@ -931,6 +931,14 @@ async function findAllTargetJidsForContact(phoneOrJid) {
 
         const shortDigits = phoneDigits.startsWith('39') && phoneDigits.length > 10 ? phoneDigits.substring(2) : phoneDigits;
 
+        // 0. Cerca in lidToPhoneMap (lid_cache.json)
+        for (const [lid, mappedPhone] of lidToPhoneMap.entries()) {
+            const mpDigits = String(mappedPhone || '').replace(/\D/g, '');
+            if (mpDigits && (mpDigits === phoneDigits || mpDigits.endsWith(shortDigits) || shortDigits.endsWith(mpDigits))) {
+                jids.add(lid.endsWith('@lid') ? lid : `${lid}@lid`);
+            }
+        }
+
         // 1. Cerca nei gruppi partecipanti per trovare LID
         try {
             if (sock) {
@@ -1042,6 +1050,92 @@ async function resolveTargetGroupId(inputParam) {
     return jid.replace('+', '');
 }
 
+// Helper per verificare se un partecipante di un gruppo corrisponde al contatto cercato
+function participantMatchesContact(part, targetJids, phoneDigits, shortDigits) {
+    if (!part) return false;
+    if (part.id && targetJids.has(part.id)) return true;
+    if (part.lid && targetJids.has(part.lid)) return true;
+    if (part.phoneNumber && targetJids.has(part.phoneNumber)) return true;
+
+    const candidates = [part.id, part.phoneNumber, part.lid];
+    for (const c of candidates) {
+        if (!c) continue;
+        const cDigits = String(c).split('@')[0].replace(/\D/g, '');
+        if (cDigits && (cDigits === phoneDigits || (shortDigits.length >= 7 && (cDigits.endsWith(shortDigits) || shortDigits.endsWith(cDigits))))) {
+            return true;
+        }
+    }
+    if (part.id && lidToPhoneMap.has(part.id)) {
+        const mappedDigits = String(lidToPhoneMap.get(part.id) || '').replace(/\D/g, '');
+        if (mappedDigits && (mappedDigits === phoneDigits || (shortDigits.length >= 7 && (mappedDigits.endsWith(shortDigits) || shortDigits.endsWith(mappedDigits))))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Helper per rimuovere un partecipante da un gruppo verificando l'esito reale di Baileys
+async function removeParticipantFromGroup(gid, phone, targetJids, prefetchedMeta = null) {
+    const cleanDigits = String(phone || '').replace(/\D/g, '');
+    let phoneDigits = cleanDigits;
+    if (!phoneDigits.startsWith('39') && phoneDigits.length === 10) {
+        phoneDigits = '39' + phoneDigits;
+    }
+    const shortDigits = phoneDigits.startsWith('39') && phoneDigits.length > 10 ? phoneDigits.substring(2) : phoneDigits;
+
+    let meta = prefetchedMeta;
+    if (!meta) {
+        try {
+            meta = await sock.groupMetadata(gid);
+        } catch (mErr) {
+            logToFile(`Avviso lettura metadata gruppo ${gid}: ${mErr.message}`);
+        }
+    }
+
+    const jidsToRemove = new Set();
+    if (meta && Array.isArray(meta.participants)) {
+        for (const p of meta.participants) {
+            if (participantMatchesContact(p, targetJids, phoneDigits, shortDigits)) {
+                if (p.id) jidsToRemove.add(p.id);
+                if (p.lid && !p.id) jidsToRemove.add(p.lid);
+            }
+        }
+    }
+
+    // Se non abbiamo trovato corrispondenza nei partecipanti del gruppo, l'utente non è nel gruppo
+    if (meta && Array.isArray(meta.participants) && jidsToRemove.size === 0) {
+        return { removed: false, notInGroup: true, jids: [] };
+    }
+
+    // Fallback se metadata non disponibile
+    if (jidsToRemove.size === 0) {
+        jidsToRemove.add(normalizeToUserJid(phone));
+    }
+
+    const jidList = Array.from(jidsToRemove);
+    logToFile(`Rimozione di [${jidList.join(', ')}] dal gruppo ${gid}...`);
+    const result = await sock.groupParticipantsUpdate(gid, jidList, 'remove');
+    logToFile(`Risultato groupParticipantsUpdate (remove) su ${gid}: ${JSON.stringify(result)}`);
+    groupMetaCache.delete(gid);
+
+    if (Array.isArray(result) && result.length > 0) {
+        const failedItems = result.filter(item => String(item.status) !== '200');
+        const okItems = result.filter(item => String(item.status) === '200');
+        if (okItems.length > 0) {
+            return { removed: true, notInGroup: false, jids: jidList, result };
+        }
+        const statuses = failedItems.map(i => `${i.jid || '?'}:${i.status}`).join(', ');
+        return {
+            removed: false,
+            notInGroup: failedItems.every(i => String(i.status) === '404'),
+            error: `WhatsApp ha rifiutato la rimozione (${statuses}). Verifica che il bot sia amministratore del gruppo.`,
+            result,
+        };
+    }
+
+    return { removed: true, notInGroup: false, jids: jidList, result };
+}
+
 // Endpoint per rimuovere un partecipante da un gruppo WhatsApp
 app.post('/api/groups/:groupId/participants/remove', async (req, res) => {
     try {
@@ -1057,18 +1151,26 @@ app.post('/api/groups/:groupId/participants/remove', async (req, res) => {
             return res.status(400).json({ success: false, error: 'Numero di telefono mancante.' });
         }
 
-        const userJid = normalizeToUserJid(phone);
         const targetJid = await resolveTargetGroupId(req.params.groupId);
+        const targetJids = await findAllTargetJidsForContact(phone);
+        const outcome = await removeParticipantFromGroup(targetJid, phone, targetJids);
 
-        logToFile(`Rimozione utente ${userJid} dal gruppo ${targetJid}...`);
-        const result = await sock.groupParticipantsUpdate(targetJid, [userJid], 'remove');
-        logToFile(`Risultato groupParticipantsUpdate (remove): ${JSON.stringify(result)}`);
+        if (!outcome.removed && !outcome.notInGroup) {
+            return res.status(400).json({
+                success: false,
+                error: outcome.error || 'Impossibile rimuovere il partecipante dal gruppo WhatsApp.',
+                result: outcome.result
+            });
+        }
 
         return res.json({
             success: true,
-            message: 'Allievo rimosso con successo dal gruppo WhatsApp!',
-            userJid: userJid,
-            result: result
+            notInGroup: Boolean(outcome.notInGroup),
+            message: outcome.notInGroup
+                ? 'Utente non presente nel gruppo WhatsApp.'
+                : 'Allievo rimosso con successo dal gruppo WhatsApp!',
+            jids: outcome.jids,
+            result: outcome.result
         });
     } catch (error) {
         logToFile(`Errore rimozione partecipante gruppo: ${error.message || error}`);
@@ -1136,6 +1238,14 @@ app.post('/api/contacts/cleanup', async (req, res) => {
         }
 
         const userJid = normalizeToUserJid(phone);
+        const targetJids = await findAllTargetJidsForContact(phone);
+        const cleanDigits = String(phone || '').replace(/\D/g, '');
+        let phoneDigits = cleanDigits;
+        if (!phoneDigits.startsWith('39') && phoneDigits.length === 10) {
+            phoneDigits = '39' + phoneDigits;
+        }
+        const shortDigits = phoneDigits.startsWith('39') && phoneDigits.length > 10 ? phoneDigits.substring(2) : phoneDigits;
+
         const removedFrom = [];
         const failedFrom = [];
 
@@ -1148,33 +1258,35 @@ app.post('/api/contacts/cleanup', async (req, res) => {
             }
         }
 
-        // 2. Se richiesto, scansiona i gruppi in cui il bot partecipa e trova dove l'utente è presente
-        if (removeFromAllParticipatingGroups) {
-            try {
-                const allParticipating = await sock.groupFetchAllParticipating();
-                const userDigits = userJid.split('@')[0];
+        // 2. Scansiona tutti i gruppi partecipanti per trovare dove l'utente è presente (anche tramite LID o phoneNumber)
+        let allParticipating = {};
+        try {
+            allParticipating = await sock.groupFetchAllParticipating();
+            if (removeFromAllParticipatingGroups) {
                 for (const [gid, meta] of Object.entries(allParticipating)) {
-                    if (meta && meta.participants) {
-                        const isMember = meta.participants.some(p => {
-                            const pDigits = (p.id || '').split('@')[0].replace(/\D/g, '');
-                            return p.id === userJid || (pDigits && pDigits === userDigits);
-                        });
+                    if (meta && Array.isArray(meta.participants)) {
+                        const isMember = meta.participants.some(p =>
+                            participantMatchesContact(p, targetJids, phoneDigits, shortDigits)
+                        );
                         if (isMember) {
                             targetGroups.add(gid);
                         }
                     }
                 }
-            } catch (scanErr) {
-                logToFile(`Avviso scansione gruppi partecipanti per ${userJid}: ${scanErr.message}`);
             }
+        } catch (scanErr) {
+            logToFile(`Avviso scansione gruppi partecipanti per ${userJid}: ${scanErr.message}`);
         }
 
-        // 3. Rimuovi dai gruppi
+        // 3. Rimuovi dai gruppi verificando l'esito reale di WhatsApp
         for (const gid of targetGroups) {
             try {
-                logToFile(`Rimozione di ${userJid} dal gruppo ${gid}...`);
-                await sock.groupParticipantsUpdate(gid, [userJid], 'remove');
-                removedFrom.push(gid);
+                const outcome = await removeParticipantFromGroup(gid, phone, targetJids, allParticipating[gid] || null);
+                if (outcome.removed) {
+                    removedFrom.push(gid);
+                } else if (!outcome.notInGroup) {
+                    failedFrom.push({ groupId: gid, error: outcome.error || 'Rimozione rifiutata da WhatsApp' });
+                }
             } catch (remErr) {
                 logToFile(`Impossibile rimuovere ${userJid} dal gruppo ${gid}: ${remErr.message}`);
                 failedFrom.push({ groupId: gid, error: remErr.message });
@@ -1184,7 +1296,6 @@ app.post('/api/contacts/cleanup', async (req, res) => {
         // 4. Elimina la chat individuale per tutti i JID associati (numero reale e LID)
         let chatDeleted = false;
         if (deleteChat) {
-            const targetJids = await findAllTargetJidsForContact(phone);
             logToFile(`Cleanup eliminazione chat per JIDs: ${Array.from(targetJids).join(', ')}...`);
             for (const jid of targetJids) {
                 const ok = await executeChatDeletion(jid);
@@ -1192,13 +1303,19 @@ app.post('/api/contacts/cleanup', async (req, res) => {
             }
         }
 
+        const overallSuccess = failedFrom.length === 0;
         return res.json({
-            success: true,
+            success: overallSuccess,
             userJid: userJid,
             removedFromGroups: removedFrom,
             failedGroups: failedFrom,
             chatDeleted: chatDeleted,
-            message: `Pulizia WhatsApp completata. Rimosso da ${removedFrom.length} gruppi, chat eliminata: ${chatDeleted}.`
+            error: overallSuccess
+                ? undefined
+                : `Rimozione fallita su ${failedFrom.length} gruppo/i: ${failedFrom.map(f => f.error).join('; ')}`,
+            message: overallSuccess
+                ? `Pulizia WhatsApp completata. Rimosso da ${removedFrom.length} gruppi, chat eliminata: ${chatDeleted}.`
+                : `Rimosso da ${removedFrom.length} gruppi, ma fallita su ${failedFrom.length} gruppo/i.`
         });
     } catch (error) {
         logToFile(`Errore endpoint /api/contacts/cleanup: ${error.message || error}`);

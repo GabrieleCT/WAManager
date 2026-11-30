@@ -325,6 +325,10 @@ class AllievoViewSet(viewsets.ModelViewSet):
                 if res.get('skipped'):
                     msg = res.get('warning') or res.get('message') or 'WhatsApp non connesso.'
                     return Response({'success': True, 'skipped': True, 'message': msg})
+                elif res.get('failedGroups'):
+                    failed = res.get('failedGroups', [])
+                    err_detail = res.get('error') or '; '.join(str(f.get('error', '')) for f in failed)
+                    return Response({'success': False, 'error': err_detail, 'removed': res.get('removedFromGroups', []), 'failed': failed})
                 elif res.get('success'):
                     removed = res.get('removedFromGroups', [])
                     if removed:

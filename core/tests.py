@@ -615,6 +615,41 @@ class ImportDocumentiDriveTests(TestCase):
         self.assertEqual(data["deleted_old_files"], 1)
         mock_files.delete.assert_called_once_with(fileId="old_cert_id", supportsAllDrives=True)
 
+    @patch("core.wa_client.cleanup_whatsapp_contact")
+    def test_delete_step_whatsapp_groups_reports_failed_removals(self, mock_cleanup):
+        """delete-step whatsapp_groups deve restituire success=False se failedGroups non è vuoto."""
+        self.allievo.telefono = "+39 333 987 6543"
+        self.allievo.save()
+
+        mock_cleanup.return_value = {
+            "success": False,
+            "removedFromGroups": [],
+            "failedGroups": [{"groupId": "123@g.us", "error": "WhatsApp ha rifiutato la rimozione (403)"}],
+            "error": "Rimozione fallita su 1 gruppo/i",
+        }
+        res_fail = self.client.post(
+            f"/api/allievi/{self.allievo.id}/cleanup-step/",
+            {"step": "whatsapp_groups"},
+            format="json",
+        )
+        self.assertEqual(res_fail.status_code, 200)
+        self.assertFalse(res_fail.data["success"])
+        self.assertIn("Rimozione fallita", res_fail.data["error"])
+
+        mock_cleanup.return_value = {
+            "success": True,
+            "removedFromGroups": ["123@g.us"],
+            "failedGroups": [],
+        }
+        res_ok = self.client.post(
+            f"/api/allievi/{self.allievo.id}/cleanup-step/",
+            {"step": "whatsapp_groups"},
+            format="json",
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertTrue(res_ok.data["success"])
+        self.assertIn("Rimosso da 1 gruppo/i", res_ok.data["message"])
+
     def test_prospect_creation_and_conversion_keeps_tessera_empty(self):
         # 1. Creazione prospect tramite serializer
         serializer = AllievoSerializer(data={
