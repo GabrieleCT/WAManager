@@ -127,27 +127,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Laura Bianchi'), findsOneWidget);
 
-    // Select Laura Bianchi and edit the WhatsApp preview
+    // Select Laura Bianchi: WhatsApp message editor is hidden, template is used automatically
     await tester.tap(find.text('Laura Bianchi'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Ciao Laury, puoi fare da Jolly?'), findsOneWidget);
-
-    await tester.enterText(
-      find.byWidgetPredicate(
-        (w) =>
-            w is TextField &&
-            w.decoration?.labelText == 'Testo messaggio (modificabile)',
-      ),
-      'Ciao Laury, ci sei stasera come Jolly alle 20:30?',
-    );
-    await tester.pumpAndSettle();
+    expect(find.text('Ciao Laury, puoi fare da Jolly?'), findsNothing);
 
     await tester.tap(find.text('Aggiungi e invia WhatsApp'));
     await tester.pumpAndSettle();
 
     expect(submittedAllievo?.id, 'a2');
-    expect(submittedTesto, 'Ciao Laury, ci sei stasera come Jolly alle 20:30?');
+    expect(submittedTesto, 'Ciao Laury, puoi fare da Jolly?');
     expect(submittedInviaWa, isTrue);
   });
 
