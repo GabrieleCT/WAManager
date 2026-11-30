@@ -51,6 +51,7 @@ class _AggiungiJollyDialogState extends State<AggiungiJollyDialog> {
   bool _loading = true;
   bool _submitting = false;
   bool _inviaWhatsapp = true;
+  bool _aggiungiComePresente = false;
   String? _errorMsg;
 
   List<Allievo> _allievi = [];
@@ -299,6 +300,7 @@ class _AggiungiJollyDialogState extends State<AggiungiJollyDialog> {
                 allievoIds: _selectedAllievoIds.toList(),
                 testo: msg,
                 inviaWhatsapp: shouldSendWa,
+                aggiungiComePresente: _aggiungiComePresente,
               ));
 
     if (!mounted) return;
@@ -704,6 +706,68 @@ class _AggiungiJollyDialogState extends State<AggiungiJollyDialog> {
                           const Divider(),
                           const SizedBox(height: 6),
 
+                          // Opzione: aggiungere direttamente come presente
+                          Material(
+                            color: _aggiungiComePresente
+                                ? Colors.teal.shade50
+                                : Colors.grey.shade50,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              side: BorderSide(
+                                color: _aggiungiComePresente
+                                    ? Colors.teal.shade300
+                                    : Colors.grey.shade300,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              child: CheckboxListTile(
+                                value: _aggiungiComePresente,
+                                onChanged: (val) => setState(() =>
+                                    _aggiungiComePresente = val ?? false),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                controlAffinity: ListTileControlAffinity.leading,
+                                title: Row(
+                                  children: [
+                                    Icon(
+                                      _aggiungiComePresente
+                                          ? Icons.check_circle
+                                          : Icons.check_circle_outline,
+                                      size: 18,
+                                      color: _aggiungiComePresente
+                                          ? Colors.teal.shade700
+                                          : Colors.grey,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Expanded(
+                                      child: Text(
+                                        'Aggiungi come presente',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                subtitle: Text(
+                                  _aggiungiComePresente
+                                      ? 'Il Jolly verrà inserito direttamente come PRESENTE alla lezione.'
+                                      : 'Il Jolly verrà inserito tra le presenze in attesa di risposta.',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: _aggiungiComePresente
+                                        ? Colors.teal.shade900
+                                        : Colors.blueGrey.shade800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+
                           // Opzione: inviare o non inviare WhatsApp
                           Material(
                             color: _inviaWhatsapp
@@ -967,9 +1031,13 @@ class _AggiungiJollyDialogState extends State<AggiungiJollyDialog> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      selectedCount == 1
-                                          ? '${_selectedAllievi.values.first.nomeCompleto} verrà inserito tra le presenze come Jolly "In attesa di risposta".'
-                                          : '$selectedCount allievi selezionati verranno inseriti tra le presenze come Jolly "In attesa di risposta".',
+                                      _aggiungiComePresente
+                                          ? (selectedCount == 1
+                                              ? '${_selectedAllievi.values.first.nomeCompleto} verrà inserito tra le presenze come Jolly PRESENTE.'
+                                              : '$selectedCount allievi selezionati verranno inseriti tra le presenze come Jolly PRESENTI.')
+                                          : (selectedCount == 1
+                                              ? '${_selectedAllievi.values.first.nomeCompleto} verrà inserito tra le presenze come Jolly "In attesa di risposta".'
+                                              : '$selectedCount allievi selezionati verranno inseriti tra le presenze come Jolly "In attesa di risposta".'),
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w500,
@@ -991,20 +1059,33 @@ class _AggiungiJollyDialogState extends State<AggiungiJollyDialog> {
           onPressed: _submitting ? null : () => Navigator.pop(context),
           child: const Text('Annulla'),
         ),
-        // Pulsante 1: Aggiungi in Attesa (senza WhatsApp) - sempre accessibile e visibile
+        // Pulsante 1: Aggiungi in Attesa / come Presente (senza WhatsApp)
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.amber.shade900,
-            side: BorderSide(color: Colors.amber.shade700),
+            foregroundColor: _aggiungiComePresente
+                ? Colors.teal.shade800
+                : Colors.amber.shade900,
+            side: BorderSide(
+              color: _aggiungiComePresente
+                  ? Colors.teal.shade600
+                  : Colors.amber.shade700,
+            ),
             padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12, vertical: 8),
           ),
-          icon: const Icon(Icons.person_add, size: 16),
+          icon: Icon(
+            _aggiungiComePresente ? Icons.check_circle_outline : Icons.person_add,
+            size: 16,
+          ),
           label: Text(
             _submitting && !_inviaWhatsapp
                 ? 'Salvataggio...'
-                : (selectedCount > 1
-                    ? 'Aggiungi ($selectedCount) in Attesa'
-                    : 'Aggiungi in Attesa'),
+                : (_aggiungiComePresente
+                    ? (selectedCount > 1
+                        ? 'Aggiungi ($selectedCount) come Presenti'
+                        : 'Aggiungi come Presente')
+                    : (selectedCount > 1
+                        ? 'Aggiungi ($selectedCount) in Attesa'
+                        : 'Aggiungi in Attesa')),
             style: const TextStyle(fontSize: 12),
           ),
           onPressed: (_submitting || _loading || selectedCount == 0)

@@ -615,22 +615,25 @@ class _PresenzeScreenState extends State<PresenzeScreen> {
       final wa = res['whatsapp'] as Map<String, dynamic>?;
       final int count = (res['count'] as num?)?.toInt() ?? 1;
       final bool inviaWa = res['invia_whatsapp'] ?? (wa != null);
+      final bool comePresente = res['aggiungi_come_presente'] == true;
+      final String statoLabel = comePresente ? 'come presente' : 'in attesa di risposta';
+      final String statoLabelPlural = comePresente ? 'come presenti' : 'in attesa di risposta';
       String msg;
       Color bg;
       if (!inviaWa || wa == null) {
         msg = count > 1
-            ? '$count Jolly aggiunti tra le presenze in attesa di risposta.'
-            : 'Jolly aggiunto tra le presenze in attesa di risposta.';
+            ? '$count Jolly aggiunti $statoLabelPlural.'
+            : 'Jolly aggiunto $statoLabel.';
         bg = Colors.green;
       } else if (wa['success'] == true) {
         msg = count > 1
-            ? '$count Jolly aggiunti in attesa e messaggi WhatsApp inviati!'
-            : 'Jolly aggiunto in attesa di risposta e messaggio WhatsApp inviato!';
+            ? '$count Jolly aggiunti $statoLabelPlural e messaggi WhatsApp inviati!'
+            : 'Jolly aggiunto $statoLabel e messaggio WhatsApp inviato!';
         bg = Colors.green;
       } else {
         msg = count > 1
-            ? '$count Jolly aggiunti in attesa, ma invio WhatsApp fallito per alcuni: ${wa['error'] ?? 'errore invio'}'
-            : 'Jolly aggiunto in attesa di risposta, ma invio WhatsApp fallito: ${wa['error'] ?? 'errore sconosciuto'}';
+            ? '$count Jolly aggiunti $statoLabelPlural, ma invio WhatsApp fallito per alcuni: ${wa['error'] ?? 'errore invio'}'
+            : 'Jolly aggiunto $statoLabel, ma invio WhatsApp fallito: ${wa['error'] ?? 'errore sconosciuto'}';
         bg = Colors.orange.shade800;
       }
       ScaffoldMessenger.of(context).showSnackBar(

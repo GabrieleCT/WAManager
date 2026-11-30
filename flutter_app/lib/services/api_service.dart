@@ -692,6 +692,7 @@ class ApiService {
     List<String>? allievoIds,
     String? testo,
     bool inviaWhatsapp = true,
+    bool aggiungiComePresente = false,
   }) async {
     try {
       final List<String> ids = allievoIds != null
@@ -704,6 +705,7 @@ class ApiService {
           if (allievoId != null) 'allievo_id': allievoId,
           'allievo_ids': ids,
           'invia_whatsapp': inviaWhatsapp,
+          'aggiungi_come_presente': aggiungiComePresente,
           if (testo != null) 'testo': testo,
         }),
       );

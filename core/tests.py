@@ -439,6 +439,41 @@ class AggiungiJollyLezioneTests(TestCase):
         self.assertIsNone(p2.presente)
         self.assertTrue(p2.is_jolly)
 
+    @patch("core.api_views.send_whatsapp_message", return_value={"success": True})
+    def test_aggiungi_jolly_come_presente(self, mock_send):
+        from core.models import Scuola, Corso, Lezione, Presenza
+        from datetime import time
+
+        scuola = Scuola.objects.create(nome="Sede Sud")
+        corso = Corso.objects.create(
+            scuola=scuola,
+            livello="avanzato",
+            giorno_settimana="mercoledi",
+            orario=time(21, 30),
+        )
+        lezione = Lezione.objects.create(corso=corso, data=date(2026, 11, 14))
+        a1 = Allievo.objects.create(nome="Luca", cognome="Bianchi", ruolo="leader", telefono="+393334444444")
+
+        res = self.client.post(
+            f"/api/lezioni/{lezione.id}/aggiungi-jolly/",
+            {
+                "allievo_ids": [str(a1.id)],
+                "invia_whatsapp": False,
+                "aggiungi_come_presente": True,
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201)
+        data = res.json()
+        self.assertTrue(data["success"])
+        self.assertTrue(data["aggiungi_come_presente"])
+        self.assertFalse(data["invia_whatsapp"])
+        mock_send.assert_not_called()
+
+        presenza = Presenza.objects.get(lezione=lezione, allievo=a1)
+        self.assertIs(presenza.presente, True)
+        self.assertTrue(presenza.is_jolly)
+
 
 class GoogleDriveCertificatiFolderTests(TestCase):
     def setUp(self):

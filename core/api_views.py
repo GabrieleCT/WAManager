@@ -1538,6 +1538,7 @@ class LezioneViewSet(viewsets.ModelViewSet):
         testo_raw = (request.data.get('testo') or '').strip()
         invia_wa_raw = request.data.get('invia_whatsapp', None)
         invia_wa = bool(invia_wa_raw) if invia_wa_raw is not None else bool(testo_raw)
+        aggiungi_come_presente = bool(request.data.get('aggiungi_come_presente', False))
 
         if invia_wa and not testo_raw:
             cfg = SondaggioMattutinoConfig.objects.filter(corso__isnull=True).first()
@@ -1579,10 +1580,11 @@ class LezioneViewSet(viewsets.ModelViewSet):
             if not allievo:
                 continue
 
+            presenza_val = True if aggiungi_come_presente else None
             presenza, created = Presenza.objects.update_or_create(
                 lezione=lezione,
                 allievo=allievo,
-                defaults={'presente': None, 'fonte': 'manuale', 'is_jolly': True}
+                defaults={'presente': presenza_val, 'fonte': 'manuale', 'is_jolly': True}
             )
             if created:
                 any_created = True
@@ -1661,6 +1663,7 @@ class LezioneViewSet(viewsets.ModelViewSet):
             payload = dict(serializer.data)
             payload['success'] = True
             payload['invia_whatsapp'] = invia_wa
+            payload['aggiungi_come_presente'] = aggiungi_come_presente
             if whatsapp_info_list:
                 payload['whatsapp'] = whatsapp_info_list[0]
             return Response(payload, status=status.HTTP_201_CREATED if any_created else status.HTTP_200_OK)
@@ -1670,6 +1673,7 @@ class LezioneViewSet(viewsets.ModelViewSet):
             'success': True,
             'count': len(presenze_list),
             'invia_whatsapp': invia_wa,
+            'aggiungi_come_presente': aggiungi_come_presente,
             'presenze': [PresenzaSerializer(p).data for p in presenze_list],
             'whatsapp_results': whatsapp_info_list,
         }
