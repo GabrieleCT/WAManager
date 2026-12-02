@@ -15,6 +15,8 @@ class WhatsAppScreen extends StatefulWidget {
 class _WhatsAppScreenState extends State<WhatsAppScreen> {
   String _status = 'Inizializzazione...';
   String? _qrData;
+  String? _lastDisconnectReason;
+  bool _resetting = false;
   Timer? _timer;
 
   @override
@@ -41,6 +43,7 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
           setState(() {
             _status = data['status'] ?? 'Sconosciuto';
             _qrData = data['qr'];
+            _lastDisconnectReason = data['lastDisconnectReason']?.toString();
           });
         }
       } else {
@@ -52,12 +55,15 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
   }
 
   Future<void> _logoutWA() async {
+    setState(() => _resetting = true);
     try {
       final api = ApiService();
       await http.post(Uri.parse('${api.baseUrl}/api/wa-logout/'), headers: api.getHeaders());
-      _fetchStatus();
+      await _fetchStatus();
     } catch (e) {
        // ignora
+    } finally {
+      if (mounted) setState(() => _resetting = false);
     }
   }
 
@@ -90,10 +96,36 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
                   const SizedBox(height: 32),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-                    onPressed: _logoutWA,
+                    onPressed: _resetting ? null : _logoutWA,
                     icon: const Icon(Icons.logout),
                     label: const Text('Disconnetti Dispositivo'),
                   )
+                ],
+                if (_status == 'DISCONNECTED') ...[
+                  if (_lastDisconnectReason != null && _lastDisconnectReason!.isNotEmpty) ...[
+                    Text(
+                      'Motivo: $_lastDisconnectReason',
+                      style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green.shade700,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    ),
+                    onPressed: _resetting ? null : _logoutWA,
+                    icon: _resetting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                          )
+                        : const Icon(Icons.qr_code_2),
+                    label: Text(_resetting ? 'Rigenerazione in corso...' : 'Rigenera QR / Riconnetti'),
+                  ),
                 ]
               ],
             ),

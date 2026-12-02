@@ -1,5 +1,5 @@
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, getAggregateVotesInPollMessage, decryptPollVote, downloadMediaMessage } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, getAggregateVotesInPollMessage, decryptPollVote, downloadMediaMessage } = require('@whiskeysockets/baileys');
 const express = require('express');
 const bodyParser = require('body-parser');
 const axios = require('axios');
@@ -167,52 +167,88 @@ setInterval(refreshCourseGroups, 120000);
 refreshCourseGroups();
 
 let sock = null;
+let isConnecting = false;
+let lastDisconnectReason = null;
+
+function clearAuthDir() {
+    try {
+        if (!fs.existsSync(AUTH_DIR)) return;
+        for (const entry of fs.readdirSync(AUTH_DIR)) {
+            const fullPath = path.join(AUTH_DIR, entry);
+            try {
+                fs.rmSync(fullPath, { recursive: true, force: true });
+            } catch (errEntry) {
+                logToFile(`Errore rimozione file auth ${entry}: ${errEntry.message}`);
+            }
+        }
+        logToFile('Contenuto di baileys_auth_info svuotato con successo.');
+    } catch (err) {
+        logToFile('Errore pulizia baileys_auth_info: ' + err.message);
+    }
+}
 
 async function connectToWhatsApp() {
-    logToFile("Inizializzazione Baileys...");
-    const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-    
-    sock = makeWASocket({
-        auth: state,
-        printQRInTerminal: true,
-        logger: pino({ level: "silent" }) // Disabilita i log prolissi di default
-    });
+    if (isConnecting) return;
+    isConnecting = true;
+    try {
+        logToFile("Inizializzazione Baileys...");
+        const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
 
-    sock.ev.on('creds.update', saveCreds);
+        let socketOpts = {
+            auth: state,
+            printQRInTerminal: true,
+            logger: pino({ level: "silent" })
+        };
+        try {
+            const { version } = await fetchLatestBaileysVersion();
+            if (version) {
+                socketOpts.version = version;
+            }
+        } catch (vErr) {
+            logToFile("Avviso fetchLatestBaileysVersion fallito (uso versione default): " + vErr.message);
+        }
 
-    sock.ev.on('connection.update', async (update) => {
-        const { connection, lastDisconnect, qr } = update;
-        if (qr) {
-            logToFile('QR Code ricevuto, per favore scansionalo.');
-            qrcode.generate(qr, { small: true });
-            try {
-                currentQrDataUrl = await qrcodeData.toDataURL(qr);
-                currentStatus = 'QR';
-            } catch (err) {
-                console.error("Errore generazione QR image", err);
+        sock = makeWASocket(socketOpts);
+
+        sock.ev.on('creds.update', saveCreds);
+
+        sock.ev.on('connection.update', async (update) => {
+            const { connection, lastDisconnect, qr } = update;
+            if (qr) {
+                logToFile('QR Code ricevuto, per favore scansionalo.');
+                qrcode.generate(qr, { small: true });
+                try {
+                    currentQrDataUrl = await qrcodeData.toDataURL(qr);
+                    currentStatus = 'QR';
+                    lastDisconnectReason = null;
+                } catch (err) {
+                    console.error("Errore generazione QR image", err);
+                }
             }
-        }
-        if (connection === 'close') {
-            const statusCode = lastDisconnect.error?.output?.statusCode;
-            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-            logToFile('Connessione chiusa. Motivo: ' + (lastDisconnect.error ? lastDisconnect.error.message : 'sconosciuto') + ' | Riconnessione: ' + shouldReconnect);
-            currentStatus = 'DISCONNECTED';
-            currentQrDataUrl = null;
-            if (shouldReconnect) {
-                setTimeout(connectToWhatsApp, 2000); // Wait a bit before reconnecting to avoid tight loops
-            } else {
-                // Se è loggedOut (401), le credenziali non sono più valide. 
-                // Dobbiamo cancellare la cartella auth e rigenerare il QR code
-                logToFile('Credenziali invalidate (Logout). Elimino baileys_auth_info e riavvio...');
-                fs.rmSync('baileys_auth_info', { recursive: true, force: true });
-                setTimeout(connectToWhatsApp, 2000);
+            if (connection === 'close') {
+                const statusCode = lastDisconnect?.error?.output?.statusCode;
+                const reasonMsg = lastDisconnect?.error ? lastDisconnect.error.message : 'sconosciuto';
+                const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+                lastDisconnectReason = statusCode ? `${reasonMsg} (code ${statusCode})` : reasonMsg;
+                logToFile('Connessione chiusa. Motivo: ' + lastDisconnectReason + ' | Riconnessione: ' + shouldReconnect);
+                currentStatus = 'DISCONNECTED';
+                currentQrDataUrl = null;
+                if (shouldReconnect) {
+                    setTimeout(connectToWhatsApp, 2000);
+                } else {
+                    // Se è loggedOut (401), le credenziali non sono più valide.
+                    // Svuotiamo il contenuto di baileys_auth_info (senza rimuovere il mountpoint Docker) e rigeneriamo il QR.
+                    logToFile('Credenziali invalidate (Logout). Svuoto baileys_auth_info e riavvio...');
+                    clearAuthDir();
+                    setTimeout(connectToWhatsApp, 2000);
+                }
+            } else if (connection === 'open') {
+                logToFile('Client WhatsApp pronto! (Baileys)');
+                currentStatus = 'CONNECTED';
+                currentQrDataUrl = null;
+                lastDisconnectReason = null;
             }
-        } else if (connection === 'open') {
-            logToFile('Client WhatsApp pronto! (Baileys)');
-            currentStatus = 'CONNECTED';
-            currentQrDataUrl = null;
-        }
-    });
+        });
 
     sock.ev.on('messages.upsert', async m => {
         for (const msg of m.messages) {
@@ -550,6 +586,15 @@ async function connectToWhatsApp() {
             }
         }
     });
+    } catch (err) {
+        lastDisconnectReason = err.message || String(err);
+        logToFile('Errore in connectToWhatsApp: ' + lastDisconnectReason + '. Riprovo tra 5s...');
+        currentStatus = 'DISCONNECTED';
+        currentQrDataUrl = null;
+        setTimeout(connectToWhatsApp, 5000);
+    } finally {
+        isConnecting = false;
+    }
 }
 
 connectToWhatsApp();
@@ -649,15 +694,20 @@ app.post('/api/send', async (req, res) => {
 
 app.post('/api/logout', async (req, res) => {
     try {
+        logToFile('Richiesta di logout / reset sessione WhatsApp ricevuta.');
         if (sock) {
-            logToFile('Richiesta di logout WhatsApp ricevuta.');
-            await sock.logout();
+            try {
+                await sock.logout();
+            } catch (eLogout) {
+                logToFile('Avviso durante sock.logout (procedo con pulizia locale): ' + (eLogout?.message || eLogout));
+            }
             sock = null;
-            // connection.update handler will NOT reconnect automatically on explicit logout
-            // We reconnect manually after a small delay to generate a new QR
-            setTimeout(connectToWhatsApp, 3000);
         }
-        res.json({ success: true, message: 'Account WhatsApp disconnesso.' });
+        clearAuthDir();
+        currentStatus = 'DISCONNECTED';
+        currentQrDataUrl = null;
+        setTimeout(connectToWhatsApp, 1500);
+        res.json({ success: true, message: 'Sessione WhatsApp resettata. Nuovo QR in generazione...' });
     } catch (error) {
         logToFile("Errore logout: " + error);
         res.status(500).json({ success: false, error: error.message || error });
@@ -704,7 +754,8 @@ try {
 app.get('/api/status', (req, res) => {
     res.json({
         status: currentStatus,
-        qr: currentQrDataUrl
+        qr: currentQrDataUrl,
+        lastDisconnectReason: lastDisconnectReason
     });
 });
 
