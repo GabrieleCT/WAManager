@@ -73,9 +73,7 @@ Il Consiglio Direttivo
   // Storico
   List<ConvocazioneAssemblea> _storico = [];
 
-  // Info SMTP
   bool _smtpConfigured = false;
-  String _smtpHost = '';
 
   @override
   void initState() {
@@ -143,8 +141,7 @@ Il Consiglio Direttivo
           _emailMittenteCtl.text = defEmail;
         }
         _emailTecnicaToCtl.text = (smtp['email_tecnica_destinatario'] ?? '').toString().trim();
-        _smtpHost = (smtp['smtp_host'] ?? '').toString().trim();
-        _smtpConfigured = _smtpHost.isNotEmpty;
+        _smtpConfigured = (smtp['smtp_host'] ?? '').toString().trim().isNotEmpty;
 
         _totaleSociAttivi = (dest['totale_soci_attivi'] as int?) ?? 0;
         _conEmailCount = (dest['con_email_count'] as int?) ?? 0;
@@ -414,145 +411,6 @@ Il Consiglio Direttivo
     }
   }
 
-  Future<void> _showSmtpConfigDialog() async {
-    Map<String, dynamic> current = {};
-    try {
-      current = await _api.getConvocazioneSmtpConfig();
-    } catch (_) {}
-
-    if (!mounted) return;
-
-    final hostCtl = TextEditingController(text: (current['smtp_host'] ?? '').toString());
-    final portCtl = TextEditingController(text: (current['smtp_port'] ?? 587).toString());
-    final userCtl = TextEditingController(text: (current['smtp_username'] ?? '').toString());
-    final pwdCtl = TextEditingController();
-    final techToCtl = TextEditingController(text: (current['email_tecnica_destinatario'] ?? '').toString());
-    bool useTls = current['smtp_use_tls'] != false;
-    bool useSsl = current['smtp_use_ssl'] == true;
-    final pwdConfigured = current['smtp_password_configured'] == true;
-    bool saving = false;
-
-    await showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.settings_outlined, color: Color(0xFF8B2529)),
-              SizedBox(width: 8),
-              Text('Impostazioni Email / SMTP'),
-            ],
-          ),
-          content: SizedBox(
-            width: 500,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: hostCtl,
-                    decoration: const InputDecoration(
-                      labelText: 'Server SMTP (es. smtp.gmail.com / smtps.aruba.it)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: portCtl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Porta SMTP (587 TLS / 465 SSL)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: userCtl,
-                    decoration: const InputDecoration(
-                      labelText: 'Username SMTP',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: pwdCtl,
-                    obscureText: true,
-                    decoration: InputDecoration(
-                      labelText: pwdConfigured ? 'Password SMTP (lascia vuoto per mantenere)' : 'Password / App Password SMTP',
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: techToCtl,
-                    decoration: const InputDecoration(
-                      labelText: 'Email tecnica campo "A" (opzionale)',
-                      helperText: 'Se vuota, viene usato l\'indirizzo del mittente.',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  SwitchListTile(
-                    title: const Text('Usa STARTTLS (porta 587)'),
-                    value: useTls,
-                    onChanged: (v) => setDlgState(() {
-                      useTls = v;
-                      if (v) useSsl = false;
-                    }),
-                  ),
-                  SwitchListTile(
-                    title: const Text('Usa SSL/TLS implicito (porta 465)'),
-                    value: useSsl,
-                    onChanged: (v) => setDlgState(() {
-                      useSsl = v;
-                      if (v) useTls = false;
-                    }),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Annulla')),
-            ElevatedButton(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      setDlgState(() => saving = true);
-                      try {
-                        await _api.saveConvocazioneSmtpConfig({
-                          'smtp_host': hostCtl.text.trim(),
-                          'smtp_port': int.tryParse(portCtl.text.trim()) ?? 587,
-                          'smtp_username': userCtl.text.trim(),
-                          if (pwdCtl.text.trim().isNotEmpty) 'smtp_password': pwdCtl.text,
-                          'smtp_use_tls': useTls,
-                          'smtp_use_ssl': useSsl,
-                          'email_tecnica_destinatario': techToCtl.text.trim(),
-                        });
-                        if (!mounted) return;
-                        setState(() {
-                          _smtpHost = hostCtl.text.trim();
-                          _smtpConfigured = _smtpHost.isNotEmpty;
-                          _emailTecnicaToCtl.text = techToCtl.text.trim();
-                        });
-                        Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Configurazione SMTP salvata!'), backgroundColor: Colors.green),
-                        );
-                      } catch (e) {
-                        setDlgState(() => saving = false);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Errore salvataggio SMTP: $e'), backgroundColor: Colors.red),
-                        );
-                      }
-                    },
-              child: Text(saving ? 'Salvataggio...' : 'Salva SMTP'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   void _showDestinatariDialog() {
     showDialog(
       context: context,
@@ -795,14 +653,15 @@ Il Consiglio Direttivo
                 onSelectionChanged: (s) => setState(() => _subViewIndex = s.first),
               ),
               const Spacer(),
-              OutlinedButton.icon(
-                onPressed: _showSmtpConfigDialog,
-                icon: Icon(
-                  _smtpConfigured ? Icons.mark_email_read_outlined : Icons.warning_amber_rounded,
-                  color: _smtpConfigured ? Colors.green.shade700 : Colors.orange.shade800,
+              if (!_smtpConfigured)
+                Chip(
+                  avatar: Icon(Icons.warning_amber_rounded, size: 16, color: Colors.orange.shade800),
+                  backgroundColor: Colors.orange.shade50,
+                  label: Text(
+                    'SMTP non configurato (Impostazioni > Email / SMTP)',
+                    style: TextStyle(fontSize: 12, color: Colors.orange.shade900),
+                  ),
                 ),
-                label: Text(_smtpConfigured ? 'SMTP: $_smtpHost' : 'Configura SMTP'),
-              ),
             ],
           ),
         ),

@@ -5255,7 +5255,7 @@ class ConvocazioneAssembleaViewSet(viewsets.ReadOnlyModelViewSet):
         if not is_configured:
             err_msg = (
                 "Server email (SMTP) non configurato. "
-                "Configura i parametri SMTP nella sezione 'Impostazioni Email / SMTP' della scheda Convocazione Assemblea."
+                "Configura i parametri SMTP nella sezione 'Impostazioni > Email / SMTP'."
             )
             convocazione.stato_invio = StatoInvioConvocazione.ERRORE
             convocazione.errore_dettaglio = err_msg

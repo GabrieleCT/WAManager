@@ -3,6 +3,7 @@ import 'gemini_screen.dart';
 import 'google_contacts_screen.dart';
 import 'google_drive_screen.dart';
 import 'import_export_screen.dart';
+import 'smtp_settings_screen.dart';
 import 'template_settings_screen.dart';
 
 class ImpostazioniScreen extends StatefulWidget {
@@ -20,9 +21,9 @@ class _ImpostazioniScreenState extends State<ImpostazioniScreen> with SingleTick
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 5,
+      length: 6,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 4),
+      initialIndex: widget.initialTab.clamp(0, 5),
     );
   }
 
@@ -62,6 +63,10 @@ class _ImpostazioniScreenState extends State<ImpostazioniScreen> with SingleTick
               icon: Icon(Icons.perm_contact_calendar),
               text: 'Google Contacts',
             ),
+            Tab(
+              icon: Icon(Icons.mark_email_read_outlined),
+              text: 'Email / SMTP',
+            ),
           ],
         ),
       ),
@@ -73,6 +78,7 @@ class _ImpostazioniScreenState extends State<ImpostazioniScreen> with SingleTick
           TemplateSettingsScreen(embedded: true),
           GoogleDriveScreen(embedded: true),
           GoogleContactsScreen(embedded: true),
+          SmtpSettingsScreen(embedded: true),
         ],
       ),
     );
