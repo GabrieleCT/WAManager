@@ -5,7 +5,8 @@ from .models import (
     Presenza, Pagamento, MessageTemplate, MessageLog, Match, RecurringSchedule,
     SondaggioMattutinoConfig, GeminiLog, DocumentTemplate,
     ContatoreRicevute, Ricevuta, GoogleDriveConfig, GoogleContactsConfig, MovimentoPrimaNota, CategoriaBilancio,
-    ConfigurazioneASD, MembroDirettivo, Socio, CategoriaSocio, MotivoCessazione, OrigineSocio
+    ConfigurazioneASD, MembroDirettivo, Socio, CategoriaSocio, MotivoCessazione, OrigineSocio,
+    ConvocazioneAssemblea, ConvocazioneAllegato
 )
 from .wa_client import resolve_group_link
 
@@ -644,6 +645,7 @@ class RicevutaSerializer(serializers.ModelSerializer):
                 )
         return attrs
 
+
     def create(self, validated_data):
         from django.utils import timezone
         from django.db.models import Max
@@ -847,4 +849,51 @@ class SocioSerializer(serializers.ModelSerializer):
                 from decimal import Decimal
                 attrs['quota_associativa'] = Decimal('0.00')
         return attrs
+
+
+class ConvocazioneAllegatoSerializer(serializers.ModelSerializer):
+    download_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ConvocazioneAllegato
+        fields = ['id', 'nome_originale', 'content_type', 'dimensione', 'sha256', 'download_url', 'created_at']
+
+    def get_download_url(self, obj):
+        return f"/api/convocazioni-assemblea/allegato/{obj.id}/"
+
+
+class ConvocazioneAssembleaSerializer(serializers.ModelSerializer):
+    tipo_assemblea_display = serializers.CharField(source='get_tipo_assemblea_display', read_only=True)
+    stato_invio_display = serializers.CharField(source='get_stato_invio_display', read_only=True)
+    data_assemblea_italiana = serializers.SerializerMethodField()
+    data_invio_italiana = serializers.SerializerMethodField()
+    allegati_salvati = ConvocazioneAllegatoSerializer(source='allegati', many=True, read_only=True)
+
+    class Meta:
+        model = ConvocazioneAssemblea
+        fields = [
+            'id', 'titolo', 'tipo_assemblea', 'tipo_assemblea_display',
+            'data_assemblea', 'data_assemblea_italiana',
+            'ora_prima_convocazione', 'ora_seconda_convocazione',
+            'luogo', 'indirizzo_completo', 'ordine_del_giorno', 'note_aggiuntive',
+            'email_mittente', 'nome_mittente', 'email_destinatario_to',
+            'oggetto_email', 'corpo_email',
+            'destinatari_json', 'destinatari_count', 'soci_senza_email_json',
+            'allegati_json', 'allegati_salvati',
+            'message_id', 'stato_invio', 'stato_invio_display', 'errore_dettaglio',
+            'inviato_da', 'inviato_da_username', 'data_invio', 'data_invio_italiana',
+            'convocazione_originale',
+        ]
+        read_only_fields = fields
+
+    def get_data_assemblea_italiana(self, obj):
+        return obj.data_assemblea.strftime('%d/%m/%Y') if obj.data_assemblea else ''
+
+    def get_data_invio_italiana(self, obj):
+        if not obj.data_invio:
+            return ''
+        from django.utils import timezone
+        local_dt = timezone.localtime(obj.data_invio)
+        return local_dt.strftime('%d/%m/%Y %H:%M:%S')
+
 

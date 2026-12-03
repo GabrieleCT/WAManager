@@ -2,6 +2,7 @@ import uuid
 import re
 import datetime
 from decimal import Decimal
+from django.conf import settings
 from django.db import models
 from django.db.models.functions import Length
 from django.db.models.signals import pre_delete, pre_save, post_save, post_delete
@@ -1216,6 +1217,13 @@ class ConfigurazioneASD(models.Model):
     sito_web = models.CharField(max_length=255, blank=True, default='', help_text="Sito web istituzionale")
     codice_affiliazione = models.CharField(max_length=100, blank=True, default='', help_text="Codice affiliazione EPS / CONI / Registro Nazionale")
     iban = models.CharField(max_length=35, blank=True, default='', help_text="IBAN del conto corrente dell'ASD")
+    smtp_host = models.CharField(max_length=255, blank=True, default='', help_text="Server SMTP per invio email")
+    smtp_port = models.PositiveIntegerField(default=587, help_text="Porta server SMTP (es. 587 TLS, 465 SSL)")
+    smtp_username = models.CharField(max_length=255, blank=True, default='', help_text="Username SMTP")
+    smtp_password = models.CharField(max_length=255, blank=True, default='', help_text="Password / App Password SMTP")
+    smtp_use_tls = models.BooleanField(default=True, help_text="Usa STARTTLS (porta 587)")
+    smtp_use_ssl = models.BooleanField(default=False, help_text="Usa SSL/TLS implicito (porta 465)")
+    email_tecnica_destinatario = models.EmailField(blank=True, default='', help_text="Indirizzo tecnico opzionale per il campo A delle convocazioni")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1552,5 +1560,114 @@ def sync_socio_to_allievo(sender, instance, created, **kwargs):
             allievo.save()
     finally:
         allievo._in_sync = False
+
+
+class TipoAssemblea(models.TextChoices):
+    ORDINARIA = 'ORDINARIA', 'Ordinaria'
+    STRAORDINARIA = 'STRAORDINARIA', 'Straordinaria'
+
+
+class StatoInvioConvocazione(models.TextChoices):
+    SUCCESSO = 'SUCCESSO', 'Inviata con successo'
+    ERRORE = 'ERRORE', 'Errore invio'
+
+
+class ConvocazioneAssemblea(models.Model):
+    """
+    Archivio immutabile e prova legale delle convocazioni assembleari inviate ai soci attivi.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    titolo = models.CharField(max_length=255, verbose_name="Titolo Assemblea")
+    tipo_assemblea = models.CharField(
+        max_length=20,
+        choices=TipoAssemblea.choices,
+        default=TipoAssemblea.ORDINARIA,
+        db_index=True,
+        verbose_name="Tipo Assemblea"
+    )
+    data_assemblea = models.DateField(verbose_name="Data Assemblea")
+    ora_prima_convocazione = models.CharField(max_length=20, verbose_name="Ora Prima Convocazione")
+    ora_seconda_convocazione = models.CharField(max_length=20, verbose_name="Ora Seconda Convocazione")
+    luogo = models.CharField(max_length=255, verbose_name="Luogo dell'Assemblea")
+    indirizzo_completo = models.CharField(max_length=500, verbose_name="Indirizzo Completo")
+    ordine_del_giorno = models.TextField(verbose_name="Ordine del Giorno")
+    note_aggiuntive = models.TextField(blank=True, default='', verbose_name="Note Aggiuntive")
+
+    email_mittente = models.EmailField(verbose_name="Email Mittente")
+    nome_mittente = models.CharField(max_length=255, verbose_name="Nome Mittente Visualizzato")
+    email_destinatario_to = models.EmailField(verbose_name="Indirizzo Campo A (Privacy)")
+    oggetto_email = models.CharField(max_length=500, verbose_name="Oggetto Email")
+    corpo_email = models.TextField(verbose_name="Corpo Email Inviato")
+
+    destinatari_json = models.JSONField(default=list, blank=True, verbose_name="Snapshot Destinatari (BCC)")
+    destinatari_count = models.PositiveIntegerField(default=0, verbose_name="Numero Destinatari")
+    soci_senza_email_json = models.JSONField(default=list, blank=True, verbose_name="Soci Attivi Senza Email")
+    allegati_json = models.JSONField(default=list, blank=True, verbose_name="Metadati Allegati")
+
+    message_id = models.CharField(max_length=255, blank=True, default='', db_index=True, verbose_name="Message-ID")
+    stato_invio = models.CharField(
+        max_length=20,
+        choices=StatoInvioConvocazione.choices,
+        default=StatoInvioConvocazione.SUCCESSO,
+        db_index=True,
+        verbose_name="Stato Invio"
+    )
+    errore_dettaglio = models.TextField(blank=True, default='', verbose_name="Dettaglio Errore")
+
+    inviato_da = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='convocazioni_inviate',
+        verbose_name="Utente Mittente"
+    )
+    inviato_da_username = models.CharField(max_length=150, blank=True, default='', verbose_name="Username Mittente")
+    data_invio = models.DateTimeField(auto_now_add=True, db_index=True, verbose_name="Data e Ora Invio")
+
+    convocazione_originale = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reinvi',
+        verbose_name="Convocazione Originale (se reinvio)"
+    )
+
+    class Meta:
+        db_table = 'convocazioni_assemblea'
+        verbose_name = "Convocazione Assemblea"
+        verbose_name_plural = "Storico Convocazioni Assemblea"
+        ordering = ['-data_invio']
+
+    def __str__(self):
+        return f"{self.titolo} ({self.data_assemblea}) - {self.stato_invio}"
+
+
+class ConvocazioneAllegato(models.Model):
+    """
+    File allegato conservato insieme alla prova di convocazione.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    convocazione = models.ForeignKey(
+        ConvocazioneAssemblea,
+        on_delete=models.CASCADE,
+        related_name='allegati'
+    )
+    file = models.FileField(upload_to='convocazioni_allegati/%Y/%m/')
+    nome_originale = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=150, blank=True, default='application/octet-stream')
+    dimensione = models.PositiveIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'convocazioni_allegati'
+        verbose_name = "Allegato Convocazione"
+        verbose_name_plural = "Allegati Convocazioni"
+
+    def __str__(self):
+        return f"{self.nome_originale} ({self.dimensione} bytes)"
+
 
 

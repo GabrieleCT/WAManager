@@ -2445,4 +2445,99 @@ class ApiService {
     }
     return '$baseUrl/api/soci/verbale-ammissione-pdf/?${params.join('&')}';
   }
+
+  // ─── Convocazione Assemblea Ordinaria / Straordinaria ────────────────────────
+
+  Future<List<ConvocazioneAssemblea>> getConvocazioniAssemblea() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/convocazioni-assemblea/'),
+      headers: _headers,
+    );
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      final List list = decoded is Map && decoded.containsKey('results')
+          ? (decoded['results'] as List)
+          : (decoded as List);
+      return list
+          .map((e) => ConvocazioneAssemblea.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    }
+    throw Exception('Errore nel caricamento storico convocazioni (${response.statusCode})');
+  }
+
+  Future<Map<String, dynamic>> getDestinatariSociAttivi() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/convocazioni-assemblea/destinatari-attivi/'),
+      headers: _headers,
+    );
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(jsonDecode(utf8.decode(response.bodyBytes)) as Map);
+    }
+    throw Exception('Errore recupero soci attivi (${response.statusCode})');
+  }
+
+  Future<Map<String, dynamic>> inviaConvocazioneAssemblea({
+    required Map<String, String> fields,
+    List<Map<String, dynamic>> allegati = const [],
+  }) async {
+    final uri = Uri.parse('$baseUrl/api/convocazioni-assemblea/invia/');
+    final request = http.MultipartRequest('POST', uri);
+    if (_token != null) {
+      request.headers['Authorization'] = 'Token $_token';
+    }
+    request.fields.addAll(fields);
+
+    for (final att in allegati) {
+      final bytes = att['bytes'] as List<int>?;
+      final name = (att['name'] as String?) ?? 'allegato';
+      if (bytes != null && bytes.isNotEmpty) {
+        request.files.add(http.MultipartFile.fromBytes('allegati', bytes, filename: name));
+      }
+    }
+
+    final streamed = await request.send();
+    final res = await http.Response.fromStream(streamed);
+    final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    return {'statusCode': res.statusCode, ...data};
+  }
+
+  Future<Map<String, dynamic>> reinviaConvocazioneAssemblea(String convocazioneId) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/convocazioni-assemblea/$convocazioneId/reinvia/'),
+      headers: _headers,
+    );
+    final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    return {'statusCode': response.statusCode, ...data};
+  }
+
+  Future<List<int>> downloadConvocazioneAllegato(String allegatoId) async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/convocazioni-assemblea/allegato/$allegatoId/'),
+      headers: _headers,
+    );
+    if (response.statusCode == 200) {
+      return response.bodyBytes;
+    }
+    throw Exception('Errore download allegato (${response.statusCode})');
+  }
+
+  Future<Map<String, dynamic>> getConvocazioneSmtpConfig() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/convocazioni-assemblea/smtp-config/'),
+      headers: _headers,
+    );
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(jsonDecode(utf8.decode(response.bodyBytes)) as Map);
+    }
+    throw Exception('Errore recupero configurazione SMTP (${response.statusCode})');
+  }
+
+  Future<Map<String, dynamic>> saveConvocazioneSmtpConfig(Map<String, dynamic> payload) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/convocazioni-assemblea/smtp-config/'),
+      headers: _headers,
+      body: jsonEncode(payload),
+    );
+    return Map<String, dynamic>.from(jsonDecode(utf8.decode(response.bodyBytes)) as Map);
+  }
 }

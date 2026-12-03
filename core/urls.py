@@ -31,6 +31,7 @@ router.register(r'categorie-bilancio', api_views.CategoriaBilancioViewSet, basen
 router.register(r'asd', api_views.ConfigurazioneASDViewSet, basename='asd')
 router.register(r'direttivo', api_views.MembroDirettivoViewSet, basename='direttivo')
 router.register(r'soci', api_views.SocioViewSet, basename='socio')
+router.register(r'convocazioni-assemblea', api_views.ConvocazioneAssembleaViewSet, basename='convocazione-assemblea')
 
 
 urlpatterns = [

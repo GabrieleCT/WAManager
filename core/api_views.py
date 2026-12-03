@@ -24,7 +24,8 @@ from .models import (
     Presenza, Pagamento, MessageTemplate, MessageLog, Match, RecurringSchedule,
     SondaggioMattutinoConfig, GeminiLog, DocumentTemplate,
     ContatoreRicevute, Ricevuta, GoogleDriveConfig, GoogleContactsConfig, MovimentoPrimaNota, CategoriaBilancio,
-    ConfigurazioneASD, MembroDirettivo, Socio, CategoriaSocio, MotivoCessazione, OrigineSocio
+    ConfigurazioneASD, MembroDirettivo, Socio, CategoriaSocio, MotivoCessazione, OrigineSocio,
+    ConvocazioneAssemblea, ConvocazioneAllegato, TipoAssemblea, StatoInvioConvocazione
 )
 from .serializers import (
     ScuolaSerializer, CorsoSerializer, ArgomentoSerializer,
@@ -34,7 +35,8 @@ from .serializers import (
     SondaggioMattutinoConfigSerializer, GeminiLogSerializer, DocumentTemplateSerializer,
     ContatoreRicevuteSerializer, RicevutaSerializer, GoogleDriveConfigSerializer, GoogleContactsConfigSerializer,
     MovimentoPrimaNotaSerializer, CategoriaBilancioSerializer,
-    ConfigurazioneASDSerializer, MembroDirettivoSerializer, SocioSerializer
+    ConfigurazioneASDSerializer, MembroDirettivoSerializer, SocioSerializer,
+    ConvocazioneAssembleaSerializer
 )
 from .services import generate_matches
 from .wa_client import send_whatsapp_message, get_whatsapp_status, get_group_participants, add_group_participant, resolve_group_link
@@ -5104,5 +5106,435 @@ class SocioViewSet(viewsets.ModelViewSet):
         except Exception as e:
             logger.exception("Errore generazione PDF Verbale Ammissione Socio")
             return Response({'error': f"Errore generazione PDF Verbale: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class ConvocazioneAssembleaViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Gestisce la generazione, l'invio (con privacy BCC), il reinvio e lo storico
+    con prova legale delle convocazioni delle assemblee ai soci attivi.
+    """
+    queryset = ConvocazioneAssemblea.objects.prefetch_related('allegati').all().order_by('-data_invio')
+    serializer_class = ConvocazioneAssembleaSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _get_soci_attivi_split(self):
+        soci_attivi = Socio.objects.filter(attivo=True).order_by('cognome', 'nome')
+        con_email = []
+        senza_email = []
+        seen_emails = set()
+
+        for s in soci_attivi:
+            email_clean = (s.email or '').strip().lower()
+            entry = {
+                'id': s.id,
+                'numero_tessera': s.numero_tessera or '',
+                'cognome': s.cognome or '',
+                'nome': s.nome or '',
+                'email': email_clean,
+            }
+            if email_clean and '@' in email_clean:
+                if email_clean not in seen_emails:
+                    seen_emails.add(email_clean)
+                    con_email.append(entry)
+            else:
+                senza_email.append(entry)
+        return con_email, senza_email
+
+    def _build_smtp_connection(self, config_asd):
+        from django.core.mail import get_connection
+        from django.conf import settings
+
+        # Se in ambiente di test/locmem è impostato un backend non-SMTP esplicito, rispettalo
+        backend_path = getattr(settings, 'EMAIL_BACKEND', 'django.core.mail.backends.smtp.EmailBackend')
+        if backend_path != 'django.core.mail.backends.smtp.EmailBackend':
+            return get_connection(fail_silently=False), True
+
+        smtp_host = (getattr(config_asd, 'smtp_host', '') or '').strip()
+        if smtp_host:
+            return get_connection(
+                backend='django.core.mail.backends.smtp.EmailBackend',
+                host=smtp_host,
+                port=int(getattr(config_asd, 'smtp_port', 587) or 587),
+                username=(getattr(config_asd, 'smtp_username', '') or '').strip() or None,
+                password=(getattr(config_asd, 'smtp_password', '') or '') or None,
+                use_tls=bool(getattr(config_asd, 'smtp_use_tls', True)),
+                use_ssl=bool(getattr(config_asd, 'smtp_use_ssl', False)),
+                fail_silently=False,
+            ), True
+
+        env_host = (getattr(settings, 'EMAIL_HOST', '') or '').strip()
+        if env_host:
+            return get_connection(fail_silently=False), True
+
+        return None, False
+
+    def _send_and_persist(
+        self,
+        *,
+        user,
+        payload,
+        attachments_data,
+        convocazione_originale=None,
+    ):
+        import hashlib
+        from email.utils import formataddr, make_msgid
+        from django.core.mail import EmailMessage
+        from django.core.files.base import ContentFile
+
+        config_asd = ConfigurazioneASD.get_instance()
+        con_email, senza_email = self._get_soci_attivi_split()
+        if not con_email:
+            return None, Response(
+                {
+                    'success': False,
+                    'error': 'Nessun socio attivo con indirizzo email valido trovato in anagrafica.',
+                    'soci_senza_email_count': len(senza_email),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        email_mittente = payload['email_mittente']
+        nome_mittente = payload['nome_mittente']
+        email_to = (
+            (payload.get('email_destinatario_to') or '').strip()
+            or (getattr(config_asd, 'email_tecnica_destinatario', '') or '').strip()
+            or email_mittente
+        )
+
+        domain = email_mittente.split('@')[-1] if '@' in email_mittente else 'tantotango.it'
+        generated_message_id = make_msgid(domain=domain)
+
+        allegati_meta = []
+        for att in attachments_data:
+            raw_bytes = att['bytes']
+            digest = hashlib.sha256(raw_bytes).hexdigest()
+            allegati_meta.append({
+                'filename': att['filename'],
+                'size': len(raw_bytes),
+                'content_type': att['content_type'],
+                'sha256': digest,
+            })
+
+        convocazione = ConvocazioneAssemblea.objects.create(
+            titolo=payload['titolo'],
+            tipo_assemblea=payload['tipo_assemblea'],
+            data_assemblea=payload['data_assemblea'],
+            ora_prima_convocazione=payload['ora_prima_convocazione'],
+            ora_seconda_convocazione=payload['ora_seconda_convocazione'],
+            luogo=payload['luogo'],
+            indirizzo_completo=payload['indirizzo_completo'],
+            ordine_del_giorno=payload['ordine_del_giorno'],
+            note_aggiuntive=payload.get('note_aggiuntive', ''),
+            email_mittente=email_mittente,
+            nome_mittente=nome_mittente,
+            email_destinatario_to=email_to,
+            oggetto_email=payload['oggetto_email'],
+            corpo_email=payload['corpo_email'],
+            destinatari_json=con_email,
+            destinatari_count=len(con_email),
+            soci_senza_email_json=senza_email,
+            allegati_json=allegati_meta,
+            message_id=generated_message_id,
+            stato_invio=StatoInvioConvocazione.SUCCESSO,
+            inviato_da=user if user and user.is_authenticated else None,
+            inviato_da_username=(user.username if user and user.is_authenticated else ''),
+            convocazione_originale=convocazione_originale,
+        )
+
+        for att, meta in zip(attachments_data, allegati_meta):
+            all_obj = ConvocazioneAllegato(
+                convocazione=convocazione,
+                nome_originale=att['filename'],
+                content_type=att['content_type'],
+                dimensione=meta['size'],
+                sha256=meta['sha256'],
+            )
+            all_obj.file.save(att['filename'], ContentFile(att['bytes']), save=True)
+
+        connection, is_configured = self._build_smtp_connection(config_asd)
+        if not is_configured:
+            err_msg = (
+                "Server email (SMTP) non configurato. "
+                "Configura i parametri SMTP nella sezione 'Impostazioni Email / SMTP' della scheda Convocazione Assemblea."
+            )
+            convocazione.stato_invio = StatoInvioConvocazione.ERRORE
+            convocazione.errore_dettaglio = err_msg
+            convocazione.save(update_fields=['stato_invio', 'errore_dettaglio'])
+            logger.error(
+                "[AUDIT CONVOCAZIONE ASSEMBLEA] ERRORE SMTP non configurato | id=%s | utente=%s | destinatari=%d",
+                convocazione.id, convocazione.inviato_da_username, convocazione.destinatari_count
+            )
+            return convocazione, Response(
+                {
+                    'success': False,
+                    'error': err_msg,
+                    'convocazione': ConvocazioneAssembleaSerializer(convocazione).data,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            bcc_list = [d['email'] for d in con_email]
+            from_header = formataddr((nome_mittente, email_mittente))
+            msg = EmailMessage(
+                subject=payload['oggetto_email'],
+                body=payload['corpo_email'],
+                from_email=from_header,
+                to=[email_to],
+                bcc=bcc_list,
+                connection=connection,
+                headers={'Message-ID': generated_message_id},
+            )
+            for att in attachments_data:
+                msg.attach(att['filename'], att['bytes'], att['content_type'])
+
+            msg.send(fail_silently=False)
+
+            logger.info(
+                "[AUDIT CONVOCAZIONE ASSEMBLEA] SUCCESSO | id=%s | msg_id=%s | tipo=%s | data=%s | utente=%s | to=%s | bcc_count=%d | allegati=%d",
+                convocazione.id,
+                generated_message_id,
+                convocazione.tipo_assemblea,
+                convocazione.data_assemblea,
+                convocazione.inviato_da_username,
+                email_to,
+                len(bcc_list),
+                len(attachments_data),
+            )
+            return convocazione, Response(
+                {
+                    'success': True,
+                    'message': f"Convocazione inviata con successo a {len(bcc_list)} soci attivi in CCN/BCC.",
+                    'convocazione': ConvocazioneAssembleaSerializer(convocazione).data,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except Exception as exc:
+            err_str = str(exc)
+            convocazione.stato_invio = StatoInvioConvocazione.ERRORE
+            convocazione.errore_dettaglio = err_str
+            convocazione.save(update_fields=['stato_invio', 'errore_dettaglio'])
+            logger.exception(
+                "[AUDIT CONVOCAZIONE ASSEMBLEA] ERRORE INVIO | id=%s | msg_id=%s | utente=%s | errore=%s",
+                convocazione.id,
+                generated_message_id,
+                convocazione.inviato_da_username,
+                err_str,
+            )
+            return convocazione, Response(
+                {
+                    'success': False,
+                    'error': f"Errore durante l'invio dell'email: {err_str}",
+                    'convocazione': ConvocazioneAssembleaSerializer(convocazione).data,
+                },
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+    @action(detail=False, methods=['get'], url_path='destinatari-attivi')
+    def destinatari_attivi(self, request):
+        con_email, senza_email = self._get_soci_attivi_split()
+        return Response({
+            'totale_soci_attivi': len(con_email) + len(senza_email),
+            'con_email_count': len(con_email),
+            'senza_email_count': len(senza_email),
+            'destinatari': con_email,
+            'soci_senza_email': senza_email,
+        })
+
+    @action(detail=False, methods=['post'], url_path='invia')
+    def invia(self, request):
+        from django.core.validators import validate_email
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        required_fields = {
+            'titolo': 'Titolo assemblea',
+            'data_assemblea': 'Data assemblea',
+            'ora_prima_convocazione': 'Ora prima convocazione',
+            'ora_seconda_convocazione': 'Ora seconda convocazione',
+            'luogo': "Luogo dell'assemblea",
+            'indirizzo_completo': 'Indirizzo completo',
+            'ordine_del_giorno': 'Ordine del giorno',
+            'email_mittente': 'Indirizzo email mittente',
+            'nome_mittente': 'Nome mittente visualizzato',
+            'oggetto_email': 'Oggetto email',
+            'corpo_email': 'Corpo email',
+        }
+        missing = []
+        cleaned = {}
+        for key, label in required_fields.items():
+            val = (request.data.get(key) or '').strip()
+            if not val:
+                missing.append(label)
+            cleaned[key] = val
+
+        if missing:
+            return Response(
+                {'success': False, 'error': f"Campi obbligatori mancanti: {', '.join(missing)}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        tipo = (request.data.get('tipo_assemblea') or TipoAssemblea.ORDINARIA).strip().upper()
+        if tipo not in (TipoAssemblea.ORDINARIA, TipoAssemblea.STRAORDINARIA):
+            return Response(
+                {'success': False, 'error': 'Tipo assemblea non valido (usa ORDINARIA o STRAORDINARIA).'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Parse data_assemblea (supporta YYYY-MM-DD o DD/MM/YYYY)
+        parsed_date = None
+        for fmt in ('%Y-%m-%d', '%d/%m/%Y'):
+            try:
+                parsed_date = datetime.datetime.strptime(cleaned['data_assemblea'], fmt).date()
+                break
+            except ValueError:
+                pass
+        if not parsed_date:
+            return Response(
+                {'success': False, 'error': 'Formato data assemblea non valido (atteso YYYY-MM-DD o DD/MM/YYYY).'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            validate_email(cleaned['email_mittente'])
+        except DjangoValidationError:
+            return Response(
+                {'success': False, 'error': 'Indirizzo email mittente non valido.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        email_to = (request.data.get('email_destinatario_to') or '').strip()
+        if email_to:
+            try:
+                validate_email(email_to)
+            except DjangoValidationError:
+                return Response(
+                    {'success': False, 'error': 'Indirizzo email tecnico (campo A) non valido.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        attachments_data = []
+        for f in request.FILES.getlist('allegati'):
+            raw = f.read()
+            if raw:
+                attachments_data.append({
+                    'filename': f.name,
+                    'bytes': raw,
+                    'content_type': f.content_type or 'application/octet-stream',
+                })
+
+        payload = {
+            'titolo': cleaned['titolo'],
+            'tipo_assemblea': tipo,
+            'data_assemblea': parsed_date,
+            'ora_prima_convocazione': cleaned['ora_prima_convocazione'],
+            'ora_seconda_convocazione': cleaned['ora_seconda_convocazione'],
+            'luogo': cleaned['luogo'],
+            'indirizzo_completo': cleaned['indirizzo_completo'],
+            'ordine_del_giorno': cleaned['ordine_del_giorno'],
+            'note_aggiuntive': (request.data.get('note_aggiuntive') or '').strip(),
+            'email_mittente': cleaned['email_mittente'],
+            'nome_mittente': cleaned['nome_mittente'],
+            'email_destinatario_to': email_to,
+            'oggetto_email': cleaned['oggetto_email'],
+            'corpo_email': cleaned['corpo_email'],
+        }
+
+        _, response = self._send_and_persist(
+            user=request.user,
+            payload=payload,
+            attachments_data=attachments_data,
+        )
+        return response
+
+    @action(detail=True, methods=['post'], url_path='reinvia')
+    def reinvia(self, request, pk=None):
+        orig = self.get_object()
+        attachments_data = []
+        for all_obj in orig.allegati.all():
+            try:
+                with all_obj.file.open('rb') as fp:
+                    attachments_data.append({
+                        'filename': all_obj.nome_originale,
+                        'bytes': fp.read(),
+                        'content_type': all_obj.content_type or 'application/octet-stream',
+                    })
+            except Exception as e:
+                logger.warning("Impossibile rileggere allegato %s per reinvio convocazione %s: %s", all_obj.id, orig.id, e)
+
+        payload = {
+            'titolo': orig.titolo,
+            'tipo_assemblea': orig.tipo_assemblea,
+            'data_assemblea': orig.data_assemblea,
+            'ora_prima_convocazione': orig.ora_prima_convocazione,
+            'ora_seconda_convocazione': orig.ora_seconda_convocazione,
+            'luogo': orig.luogo,
+            'indirizzo_completo': orig.indirizzo_completo,
+            'ordine_del_giorno': orig.ordine_del_giorno,
+            'note_aggiuntive': orig.note_aggiuntive,
+            'email_mittente': orig.email_mittente,
+            'nome_mittente': orig.nome_mittente,
+            'email_destinatario_to': orig.email_destinatario_to,
+            'oggetto_email': orig.oggetto_email,
+            'corpo_email': orig.corpo_email,
+        }
+
+        _, response = self._send_and_persist(
+            user=request.user,
+            payload=payload,
+            attachments_data=attachments_data,
+            convocazione_originale=orig,
+        )
+        return response
+
+    @action(detail=False, methods=['get'], url_path=r'allegato/(?P<allegato_id>[^/.]+)')
+    def scarica_allegato(self, request, allegato_id=None):
+        try:
+            all_obj = ConvocazioneAllegato.objects.get(pk=allegato_id)
+        except ConvocazioneAllegato.DoesNotExist:
+            raise Http404("Allegato non trovato")
+        resp = FileResponse(
+            all_obj.file.open('rb'),
+            content_type=all_obj.content_type or 'application/octet-stream',
+        )
+        resp['Content-Disposition'] = f'attachment; filename="{all_obj.nome_originale}"'
+        return resp
+
+    @action(detail=False, methods=['get', 'post'], url_path='smtp-config')
+    def smtp_config(self, request):
+        from django.conf import settings
+        config_asd = ConfigurazioneASD.get_instance()
+        if request.method == 'GET':
+            return Response({
+                'smtp_host': config_asd.smtp_host or getattr(settings, 'EMAIL_HOST', ''),
+                'smtp_port': config_asd.smtp_port or getattr(settings, 'EMAIL_PORT', 587),
+                'smtp_username': config_asd.smtp_username or getattr(settings, 'EMAIL_HOST_USER', ''),
+                'smtp_password_configured': bool(config_asd.smtp_password or getattr(settings, 'EMAIL_HOST_PASSWORD', '')),
+                'smtp_use_tls': config_asd.smtp_use_tls,
+                'smtp_use_ssl': config_asd.smtp_use_ssl,
+                'email_tecnica_destinatario': config_asd.email_tecnica_destinatario,
+                'email_mittente_default': config_asd.email or config_asd.smtp_username or getattr(settings, 'DEFAULT_FROM_EMAIL', ''),
+                'nome_mittente_default': config_asd.nome or 'TantoTango ASD',
+            })
+
+        config_asd.smtp_host = (request.data.get('smtp_host') or '').strip()
+        try:
+            config_asd.smtp_port = int(request.data.get('smtp_port') or 587)
+        except (ValueError, TypeError):
+            config_asd.smtp_port = 587
+        config_asd.smtp_username = (request.data.get('smtp_username') or '').strip()
+        new_pwd = request.data.get('smtp_password')
+        if new_pwd is not None and str(new_pwd).strip() != '':
+            config_asd.smtp_password = str(new_pwd)
+        config_asd.smtp_use_tls = str(request.data.get('smtp_use_tls', True)).lower() in ('1', 'true', 'yes')
+        config_asd.smtp_use_ssl = str(request.data.get('smtp_use_ssl', False)).lower() in ('1', 'true', 'yes')
+        config_asd.email_tecnica_destinatario = (request.data.get('email_tecnica_destinatario') or '').strip()
+        config_asd.save()
+        logger.info("[AUDIT CONVOCAZIONE ASSEMBLEA] Aggiornata configurazione SMTP da utente=%s", request.user.username)
+        return Response({
+            'success': True,
+            'message': 'Configurazione SMTP salvata con successo.',
+            'smtp_password_configured': bool(config_asd.smtp_password),
+        })
+
 
 

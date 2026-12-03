@@ -2009,3 +2009,143 @@ class Socio {
   }
 }
 
+// ─────────────────────────────────────────────────────────────
+// CONVOCAZIONE ASSEMBLEA ORDINARIA / STRAORDINARIA
+// ─────────────────────────────────────────────────────────────
+
+class ConvocazioneAllegatoInfo {
+  final String id;
+  final String nomeOriginale;
+  final String contentType;
+  final int dimensione;
+  final String sha256;
+  final String downloadUrl;
+
+  ConvocazioneAllegatoInfo({
+    required this.id,
+    required this.nomeOriginale,
+    this.contentType = 'application/octet-stream',
+    this.dimensione = 0,
+    this.sha256 = '',
+    this.downloadUrl = '',
+  });
+
+  factory ConvocazioneAllegatoInfo.fromJson(Map<String, dynamic> json) {
+    return ConvocazioneAllegatoInfo(
+      id: json['id']?.toString() ?? '',
+      nomeOriginale: json['nome_originale'] ?? json['filename'] ?? '',
+      contentType: json['content_type'] ?? 'application/octet-stream',
+      dimensione: (json['dimensione'] ?? json['size'] ?? 0) is int
+          ? (json['dimensione'] ?? json['size'] ?? 0) as int
+          : int.tryParse((json['dimensione'] ?? json['size'] ?? '0').toString()) ?? 0,
+      sha256: json['sha256'] ?? '',
+      downloadUrl: json['download_url'] ?? '',
+    );
+  }
+}
+
+class ConvocazioneAssemblea {
+  final String id;
+  final String titolo;
+  final String tipoAssemblea;
+  final String tipoAssembleaDisplay;
+  final String dataAssemblea;
+  final String dataAssembleaItaliana;
+  final String oraPrimaConvocazione;
+  final String oraSecondaConvocazione;
+  final String luogo;
+  final String indirizzoCompleto;
+  final String ordineDelGiorno;
+  final String noteAggiuntive;
+  final String emailMittente;
+  final String nomeMittente;
+  final String emailDestinatarioTo;
+  final String oggettoEmail;
+  final String corpoEmail;
+  final List<Map<String, dynamic>> destinatariJson;
+  final int destinatariCount;
+  final List<Map<String, dynamic>> sociSenzaEmailJson;
+  final List<ConvocazioneAllegatoInfo> allegatiSalvati;
+  final String messageId;
+  final String statoInvio;
+  final String statoInvioDisplay;
+  final String erroreDettaglio;
+  final String inviatoDaUsername;
+  final String dataInvio;
+  final String dataInvioItaliana;
+  final String? convocazioneOriginale;
+
+  ConvocazioneAssemblea({
+    required this.id,
+    required this.titolo,
+    this.tipoAssemblea = 'ORDINARIA',
+    this.tipoAssembleaDisplay = 'Ordinaria',
+    this.dataAssemblea = '',
+    this.dataAssembleaItaliana = '',
+    this.oraPrimaConvocazione = '',
+    this.oraSecondaConvocazione = '',
+    this.luogo = '',
+    this.indirizzoCompleto = '',
+    this.ordineDelGiorno = '',
+    this.noteAggiuntive = '',
+    this.emailMittente = '',
+    this.nomeMittente = '',
+    this.emailDestinatarioTo = '',
+    this.oggettoEmail = '',
+    this.corpoEmail = '',
+    this.destinatariJson = const [],
+    this.destinatariCount = 0,
+    this.sociSenzaEmailJson = const [],
+    this.allegatiSalvati = const [],
+    this.messageId = '',
+    this.statoInvio = 'SUCCESSO',
+    this.statoInvioDisplay = '',
+    this.erroreDettaglio = '',
+    this.inviatoDaUsername = '',
+    this.dataInvio = '',
+    this.dataInvioItaliana = '',
+    this.convocazioneOriginale,
+  });
+
+  factory ConvocazioneAssemblea.fromJson(Map<String, dynamic> json) {
+    final destRaw = (json['destinatari_json'] as List?) ?? const [];
+    final senzaRaw = (json['soci_senza_email_json'] as List?) ?? const [];
+    final allegatiRaw = (json['allegati_salvati'] as List?) ?? const [];
+    return ConvocazioneAssemblea(
+      id: json['id']?.toString() ?? '',
+      titolo: json['titolo'] ?? '',
+      tipoAssemblea: json['tipo_assemblea'] ?? 'ORDINARIA',
+      tipoAssembleaDisplay: json['tipo_assemblea_display'] ?? 'Ordinaria',
+      dataAssemblea: json['data_assemblea'] ?? '',
+      dataAssembleaItaliana: json['data_assemblea_italiana'] ?? '',
+      oraPrimaConvocazione: json['ora_prima_convocazione'] ?? '',
+      oraSecondaConvocazione: json['ora_seconda_convocazione'] ?? '',
+      luogo: json['luogo'] ?? '',
+      indirizzoCompleto: json['indirizzo_completo'] ?? '',
+      ordineDelGiorno: json['ordine_del_giorno'] ?? '',
+      noteAggiuntive: json['note_aggiuntive'] ?? '',
+      emailMittente: json['email_mittente'] ?? '',
+      nomeMittente: json['nome_mittente'] ?? '',
+      emailDestinatarioTo: json['email_destinatario_to'] ?? '',
+      oggettoEmail: json['oggetto_email'] ?? '',
+      corpoEmail: json['corpo_email'] ?? '',
+      destinatariJson: destRaw.map((e) => Map<String, dynamic>.from(e as Map)).toList(),
+      destinatariCount: (json['destinatari_count'] ?? 0) is int
+          ? json['destinatari_count'] as int
+          : int.tryParse((json['destinatari_count'] ?? '0').toString()) ?? 0,
+      sociSenzaEmailJson: senzaRaw.map((e) => Map<String, dynamic>.from(e as Map)).toList(),
+      allegatiSalvati: allegatiRaw
+          .map((e) => ConvocazioneAllegatoInfo.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      messageId: json['message_id'] ?? '',
+      statoInvio: json['stato_invio'] ?? 'SUCCESSO',
+      statoInvioDisplay: json['stato_invio_display'] ?? '',
+      erroreDettaglio: json['errore_dettaglio'] ?? '',
+      inviatoDaUsername: json['inviato_da_username'] ?? '',
+      dataInvio: json['data_invio'] ?? '',
+      dataInvioItaliana: json['data_invio_italiana'] ?? '',
+      convocazioneOriginale: json['convocazione_originale']?.toString(),
+    );
+  }
+}
+

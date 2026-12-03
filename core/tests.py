@@ -1498,3 +1498,166 @@ class LibroSociTests(TestCase):
 
         tmpl.file.delete(save=False)
 
+
+class ConvocazioneAssembleaTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(username="admin_conv", password="secret")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+        from .models import Socio
+        self.socio_attivo_1 = Socio.objects.create(
+            numero_tessera="101",
+            cognome="Rossi",
+            nome="Mario",
+            email="mario.rossi@example.com",
+            attivo=True,
+        )
+        self.socio_attivo_2 = Socio.objects.create(
+            numero_tessera="102",
+            cognome="Bianchi",
+            nome="Laura",
+            email="laura.bianchi@example.com",
+            attivo=True,
+        )
+        self.socio_attivo_no_email = Socio.objects.create(
+            numero_tessera="103",
+            cognome="Verdi",
+            nome="Luca",
+            email="",
+            attivo=True,
+        )
+        self.socio_inattivo = Socio.objects.create(
+            numero_tessera="104",
+            cognome="Neri",
+            nome="Paolo",
+            email="paolo.neri@example.com",
+            attivo=False,
+        )
+
+    def test_destinatari_attivi_filters_only_active_soci(self):
+        res = self.client.get("/api/convocazioni-assemblea/destinatari-attivi/")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["totale_soci_attivi"], 3)
+        self.assertEqual(data["con_email_count"], 2)
+        self.assertEqual(data["senza_email_count"], 1)
+        emails = {d["email"] for d in data["destinatari"]}
+        self.assertEqual(emails, {"mario.rossi@example.com", "laura.bianchi@example.com"})
+        self.assertNotIn("paolo.neri@example.com", emails)
+
+    def test_invia_convocazione_validation_required_fields(self):
+        res = self.client.post(
+            "/api/convocazioni-assemblea/invia/",
+            {"titolo": "Solo titolo"},
+            format="multipart",
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("Campi obbligatori mancanti", res.json()["error"])
+
+    def test_invia_convocazione_bcc_privacy_allegati_storico_e_reinvio(self):
+        import tempfile
+        from django.test import override_settings
+        from django.core import mail
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import ConvocazioneAssemblea
+
+        allegato = SimpleUploadedFile("ordine_giorno.pdf", b"%PDF-1.4\nTest allegato", content_type="application/pdf")
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(
+                EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+                MEDIA_ROOT=tmp_media,
+            ):
+                mail.outbox.clear()
+                res = self.client.post(
+                    "/api/convocazioni-assemblea/invia/",
+                    {
+                        "titolo": "Assemblea Ordinaria 2026",
+                        "tipo_assemblea": "ORDINARIA",
+                        "data_assemblea": "2026-12-20",
+                        "ora_prima_convocazione": "19:00",
+                        "ora_seconda_convocazione": "20:00",
+                        "luogo": "Sede TantoTango",
+                        "indirizzo_completo": "Via Ripamonti 100, Milano",
+                        "ordine_del_giorno": "1. Approvazione rendiconto\n2. Varie ed eventuali",
+                        "note_aggiuntive": "Si raccomanda la puntualita.",
+                        "email_mittente": "segreteria@tantotango.it",
+                        "nome_mittente": "ASD TantoTango",
+                        "oggetto_email": "Convocazione Assemblea Ordinaria 20/12/2026",
+                        "corpo_email": "Gentile Socio,\nsei convocato all'assemblea.",
+                        "allegati": [allegato],
+                    },
+                    format="multipart",
+                )
+
+                self.assertEqual(res.status_code, 200)
+                body = res.json()
+                self.assertTrue(body["success"])
+                self.assertEqual(len(mail.outbox), 1)
+
+                sent_email = mail.outbox[0]
+                self.assertEqual(sent_email.to, ["segreteria@tantotango.it"])
+                self.assertEqual(set(sent_email.bcc), {"mario.rossi@example.com", "laura.bianchi@example.com"})
+                self.assertNotIn("paolo.neri@example.com", sent_email.bcc)
+                self.assertEqual(len(sent_email.attachments), 1)
+                self.assertIn("Message-ID", sent_email.extra_headers)
+
+                conv_id = body["convocazione"]["id"]
+                conv = ConvocazioneAssemblea.objects.get(pk=conv_id)
+                self.assertEqual(conv.stato_invio, "SUCCESSO")
+                self.assertEqual(conv.destinatari_count, 2)
+                self.assertEqual(conv.inviato_da_username, "admin_conv")
+                self.assertEqual(conv.message_id, sent_email.extra_headers["Message-ID"])
+                self.assertEqual(conv.allegati.count(), 1)
+
+                # Verifica download allegato dallo storico
+                all_id = conv.allegati.first().id
+                dl = self.client.get(f"/api/convocazioni-assemblea/allegato/{all_id}/")
+                self.assertEqual(dl.status_code, 200)
+                dl.close()
+
+                # Verifica reinvio dallo storico
+                res_reinvia = self.client.post(f"/api/convocazioni-assemblea/{conv_id}/reinvia/")
+                self.assertEqual(res_reinvia.status_code, 200)
+                self.assertEqual(len(mail.outbox), 2)
+                reinvio_id = res_reinvia.json()["convocazione"]["id"]
+                reinvio = ConvocazioneAssemblea.objects.get(pk=reinvio_id)
+                self.assertEqual(str(reinvio.convocazione_originale_id), str(conv.id))
+                self.assertNotEqual(reinvio.message_id, conv.message_id)
+                self.assertEqual(reinvio.allegati.count(), 1)
+
+    def test_invia_convocazione_smtp_error_saved_in_storico(self):
+        from django.test import override_settings
+        from unittest.mock import patch
+        from .models import ConvocazioneAssemblea
+
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            with patch("django.core.mail.EmailMessage.send", side_effect=RuntimeError("SMTP connection refused")):
+                res = self.client.post(
+                    "/api/convocazioni-assemblea/invia/",
+                    {
+                        "titolo": "Assemblea Straordinaria",
+                        "tipo_assemblea": "STRAORDINARIA",
+                        "data_assemblea": "2026-12-22",
+                        "ora_prima_convocazione": "18:00",
+                        "ora_seconda_convocazione": "19:00",
+                        "luogo": "Sede",
+                        "indirizzo_completo": "Via Roma 1, Milano",
+                        "ordine_del_giorno": "Modifica statuto",
+                        "email_mittente": "segreteria@tantotango.it",
+                        "nome_mittente": "ASD TantoTango",
+                        "oggetto_email": "Convocazione Straordinaria",
+                        "corpo_email": "Testo convocazione",
+                    },
+                    format="multipart",
+                )
+        self.assertEqual(res.status_code, 502)
+        data = res.json()
+        self.assertFalse(data["success"])
+        conv = ConvocazioneAssemblea.objects.get(pk=data["convocazione"]["id"])
+        self.assertEqual(conv.stato_invio, "ERRORE")
+        self.assertIn("SMTP connection refused", conv.errore_dettaglio)
+
+
