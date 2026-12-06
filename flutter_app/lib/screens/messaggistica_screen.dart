@@ -38,7 +38,6 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
 
   // 1. Configurazione Demone
   TimeOfDay _daemonTime = const TimeOfDay(hour: 8, minute: 0);
-  final Set<int> _selectedDays = {0, 1, 2, 3, 4, 5, 6}; // 0=Lun, 6=Dom
   final TextEditingController _testoDaemonCtl = TextEditingController();
   final TextEditingController _pollOpt1Ctl = TextEditingController(text: 'Ci sono! 🕺💃');
   final TextEditingController _pollOpt2Ctl = TextEditingController(text: 'Non ci sono 🚫');
@@ -51,16 +50,6 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
   TimeOfDay _sollecitoTime = const TimeOfDay(hour: 16, minute: 0);
   final TextEditingController _testoSollecitoCtl = TextEditingController();
   bool _invioSollecitoManualeInCorso = false;
-
-  final List<String> _giorniNomi = [
-    'Lunedì',
-    'Martedì',
-    'Mercoledì',
-    'Giovedì',
-    'Venerdì',
-    'Sabato',
-    'Domenica',
-  ];
 
   @override
   void initState() {
@@ -96,17 +85,6 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
           final h = int.tryParse(parts[0]) ?? 8;
           final m = int.tryParse(parts[1]) ?? 0;
           _daemonTime = TimeOfDay(hour: h, minute: m);
-        }
-
-        // Parsing giorni
-        _selectedDays.clear();
-        final days = config.giorniSettimana
-            .split(',')
-            .map((s) => int.tryParse(s.trim()))
-            .whereType<int>();
-        _selectedDays.addAll(days);
-        if (_selectedDays.isEmpty) {
-          _selectedDays.addAll([0, 1, 2, 3, 4, 5, 6]);
         }
 
         _testoDaemonCtl.text = config.testo;
@@ -188,19 +166,10 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
       );
       return;
     }
-    if (_selectedDays.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Seleziona almeno un giorno della settimana.')),
-      );
-      return;
-    }
-
     setState(() => _savingDaemon = true);
 
-    final sortedDays = _selectedDays.toList()..sort();
     final data = {
       'orario': _formatTimeOfDay(_daemonTime),
-      'giorni_settimana': sortedDays.join(','),
       'testo': _testoDaemonCtl.text.trim(),
       'is_poll': _isPoll,
       'poll_opzione_1': _pollOpt1Ctl.text.trim(),
@@ -620,38 +589,26 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 20),
-
-                      // Selezione Giorni
-                      const Text('Giorni della settimana in cui inviare:', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: List.generate(7, (index) {
-                          final isSelected = _selectedDays.contains(index);
-                          return FilterChip(
-                            label: Text(_giorniNomi[index]),
-                            selected: isSelected,
-                            selectedColor: Colors.indigo.shade100,
-                            checkmarkColor: Colors.indigo,
-                            onSelected: (bool selected) {
-                              setState(() {
-                                if (selected) {
-                                  _selectedDays.add(index);
-                                } else {
-                                  if (_selectedDays.length > 1) {
-                                    _selectedDays.remove(index);
-                                  } else {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Deve essere selezionato almeno un giorno.')),
-                                    );
-                                  }
-                                }
-                              });
-                            },
-                          );
-                        }),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.indigo.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.indigo.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.event_available, color: Colors.indigo.shade700, size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Il demone verifica automaticamente ogni giorno se sono presenti lezioni a calendario per la data odierna e invia il sondaggio solo nei gruppi dei relativi corsi.',
+                                style: TextStyle(fontSize: 13, color: Colors.indigo.shade900),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),

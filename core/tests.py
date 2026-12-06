@@ -1661,3 +1661,55 @@ class ConvocazioneAssembleaTests(TestCase):
         self.assertIn("SMTP connection refused", conv.errore_dettaglio)
 
 
+class SondaggioMattutinoLezioniTests(TestCase):
+    def test_invia_sondaggio_solo_con_lezione_a_calendario_oggi(self):
+        from datetime import time
+        from django.utils import timezone
+        from .models import Scuola, Corso, Lezione, SondaggioMattutinoConfig
+        from .tasks import invia_sondaggio_mattutino_giornaliero
+
+        today = timezone.localtime(timezone.now()).date()
+        weekday_names = ['LUNEDI', 'MARTEDI', 'MERCOLEDI', 'GIOVEDI', 'VENERDI', 'SABATO', 'DOMENICA']
+        oggi_nome = weekday_names[today.weekday()]
+        altro_giorno = weekday_names[(today.weekday() + 1) % 7]
+
+        scuola = Scuola.objects.create(nome="Sede Test", gruppo_whatsapp="120363000000000001@g.us")
+        corso_senza_lezione = Corso.objects.create(
+            scuola=scuola,
+            livello="principiante",
+            giorno_settimana=oggi_nome,
+            orario=time(20, 0),
+            gruppo_whatsapp="120363000000000002@g.us",
+        )
+        corso_con_lezione = Corso.objects.create(
+            scuola=scuola,
+            livello="intermedio",
+            giorno_settimana=altro_giorno,
+            orario=time(21, 0),
+            gruppo_whatsapp="120363000000000003@g.us",
+        )
+        SondaggioMattutinoConfig.objects.create(
+            corso=None,
+            orario="08:00",
+            giorni_settimana="",
+            testo="Oggi lezione {corso} alle {orario}",
+            is_poll=True,
+            is_active=True,
+        )
+
+        # 1) Nessuna lezione oggi -> non deve inviare nulla né creare lezioni
+        with patch("core.tasks.send_whatsapp_message", return_value={"success": True}) as mock_send:
+            invia_sondaggio_mattutino_giornaliero()
+            mock_send.assert_not_called()
+            self.assertEqual(Lezione.objects.filter(data=today).count(), 0)
+
+        # 2) Lezione creata a calendario per oggi su corso_con_lezione -> invia solo per quel corso
+        Lezione.objects.create(corso=corso_con_lezione, data=today, titolo="Lezione Test")
+        with patch("core.tasks.send_whatsapp_message", return_value={"success": True}) as mock_send:
+            invia_sondaggio_mattutino_giornaliero()
+            mock_send.assert_called_once()
+            self.assertEqual(mock_send.call_args.kwargs["to"], "120363000000000003@g.us")
+            self.assertEqual(Lezione.objects.filter(corso=corso_senza_lezione, data=today).count(), 0)
+
+
+

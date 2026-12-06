@@ -201,24 +201,11 @@ def auto_generate_events():
 
 def invia_sondaggio_mattutino_giornaliero():
     """
-    Task demone giornaliero: verifica se il giorno odierno è compreso nei giorni abilitati,
-    individua tutti i corsi attivi quel giorno (in base al giorno della settimana del corso o lezione prevista oggi)
-    e invia il sondaggio (o messaggio) WhatsApp al rispettivo gruppo.
+    Task demone giornaliero: verifica se per la data odierna esistono lezioni a calendario
+    e invia il sondaggio (o messaggio) WhatsApp al rispettivo gruppo del corso.
     """
     now = timezone.localtime(timezone.now())
     today = now.date()
-    current_weekday = today.weekday()  # 0=Lun ... 6=Dom
-
-    WEEKDAY_TO_GIORNO = {
-        0: 'LUNEDI',
-        1: 'MARTEDI',
-        2: 'MERCOLEDI',
-        3: 'GIOVEDI',
-        4: 'VENERDI',
-        5: 'SABATO',
-        6: 'DOMENICA',
-    }
-    current_giorno = WEEKDAY_TO_GIORNO.get(current_weekday)
 
     global_config = SondaggioMattutinoConfig.objects.filter(corso__isnull=True).first()
     if not global_config:
@@ -237,26 +224,20 @@ def invia_sondaggio_mattutino_giornaliero():
         print("[Sondaggio Mattutino] Demone disattivato a livello globale.")
         return
 
-    giorni_globali = [int(x.strip()) for x in global_config.giorni_settimana.split(',') if x.strip().isdigit()]
-    if current_weekday not in giorni_globali:
-        print(f"[Sondaggio Mattutino] Oggi (weekday {current_weekday}, {current_giorno}) non è tra i giorni abilitati ({giorni_globali}).")
+    # Verifica esclusivamente le lezioni effettivamente presenti a calendario per oggi
+    lezioni_oggi = Lezione.objects.filter(
+        data=today
+    ).select_related('corso', 'corso__scuola', 'argomento').order_by('corso__orario', 'id')
+
+    if not lezioni_oggi.exists():
+        print(f"[Sondaggio Mattutino] Nessuna lezione a calendario per oggi ({today.strftime('%d/%m/%Y')}).")
         return
 
-    # Trova i corsi attivi quel giorno:
-    # 1) Corsi che hanno giorno_settimana corrispondente al giorno odierno (es. MERCOLEDI)
-    # 2) Oppure corsi che hanno esplicitamente una Lezione registrata per oggi
-    corsi_attivi_oggi = Corso.objects.filter(
-        Q(giorno_settimana=current_giorno) | Q(lezioni__data=today)
-    ).select_related('scuola').distinct()
-
-    if not corsi_attivi_oggi.exists():
-        print(f"[Sondaggio Mattutino] Nessun corso attivo per il giorno {current_giorno} in data {today.strftime('%d/%m/%Y')}.")
-        return
-
-    print(f"[Sondaggio Mattutino] Trovati {corsi_attivi_oggi.count()} corsi attivi per oggi ({current_giorno}): {[c.nome for c in corsi_attivi_oggi]}")
+    print(f"[Sondaggio Mattutino] Trovate {lezioni_oggi.count()} lezioni a calendario per oggi ({today.strftime('%d/%m/%Y')}): {[l.corso.nome for l in lezioni_oggi]}")
 
     inviati = 0
-    for corso in corsi_attivi_oggi:
+    for lezione in lezioni_oggi:
+        corso = lezione.corso
         # Configurazione specifica per il corso o globale
         cfg = SondaggioMattutinoConfig.objects.filter(corso=corso).first() or global_config
         if not cfg.is_active:
@@ -268,21 +249,13 @@ def invia_sondaggio_mattutino_giornaliero():
             print(f"[Sondaggio Mattutino] Nessun gruppo WhatsApp impostato per il corso {corso.nome}.")
             continue
 
-        # Recupera o crea la Lezione odierna per il corso attivo
-        lezione, created = Lezione.objects.get_or_create(
-            corso=corso,
-            data=today,
-            defaults={'titolo': f"Lezione {today.strftime('%d/%m/%Y')}"}
-        )
-
-        # Se la lezione è stata appena creata, inizializza le presenze per gli allievi del corso
-        if created:
-            for allievo in Allievo.objects.filter(corso=corso, is_active=True):
-                Presenza.objects.get_or_create(
-                    lezione=lezione,
-                    allievo=allievo,
-                    defaults={'presente': None, 'fonte': 'whatsapp', 'is_jolly': False}
-                )
+        # Inizializza le presenze per gli allievi attivi del corso se non ancora presenti
+        for allievo in Allievo.objects.filter(corso=corso, is_active=True):
+            Presenza.objects.get_or_create(
+                lezione=lezione,
+                allievo=allievo,
+                defaults={'presente': None, 'fonte': 'whatsapp', 'is_jolly': False}
+            )
 
         orario_str = corso.orario.strftime('%H:%M') if corso.orario else ''
         data_str = today.strftime('%d/%m/%Y')
@@ -346,7 +319,7 @@ def invia_sondaggio_mattutino_giornaliero():
         except Exception as e:
             print(f"[Sondaggio Mattutino] Eccezione invio per {corso.nome}: {e}")
 
-    print(f"[Sondaggio Mattutino] Completato. Inviati con successo {inviati} su {corsi_attivi_oggi.count()} corsi attivi.")
+    print(f"[Sondaggio Mattutino] Completato. Inviati con successo {inviati} su {lezioni_oggi.count()} lezioni a calendario.")
 
 
 
@@ -582,19 +555,11 @@ def invia_messaggio_sollecito(corso_ids=None):
 def invia_sollecito_giornaliero():
     """
     Task demone per l'invio del messaggio di sollecito pomeridiano.
-    Verifica se il sollecito è attivo e invia ai corsi odierni.
+    Verifica se il sollecito è attivo e invia ai corsi con lezione odierna.
     """
     global_config = SondaggioMattutinoConfig.objects.filter(corso__isnull=True).first()
     if not global_config or not global_config.sollecito_attivo:
         print("[Sollecito Giornaliero] Sollecito disattivato.")
-        return
-
-    now = timezone.localtime(timezone.now())
-    today = now.date()
-    current_weekday = today.weekday()
-    giorni_globali = [int(x.strip()) for x in global_config.giorni_settimana.split(',') if x.strip().isdigit()]
-    if current_weekday not in giorni_globali:
-        print(f"[Sollecito Giornaliero] Oggi ({current_weekday}) non è tra i giorni abilitati.")
         return
 
     res = invia_messaggio_sollecito()
