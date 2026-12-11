@@ -1223,7 +1223,8 @@ class _LezioniScreenState extends State<LezioniScreen> {
                             child: Theme(
                               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
                               child: ExpansionTile(
-                                initiallyExpanded: true,
+                                initiallyExpanded: false,
+                                maintainState: true,
                                 tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                                 leading: CircleAvatar(
                                   backgroundColor: Colors.deepPurple.shade100,
@@ -1274,7 +1275,8 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                           border: Border.all(color: Colors.grey.shade300),
                                         ),
                                         child: ExpansionTile(
-                                          initiallyExpanded: true,
+                                          initiallyExpanded: false,
+                                          maintainState: true,
                                           tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                                           leading: CircleAvatar(
                                             radius: 16,
@@ -1325,8 +1327,8 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                   child: Theme(
                                                     data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
                                                     child: ExpansionTile(
-                                                      key: PageStorageKey('trim_${corso.id}_$trimestreKey'),
-                                                      initiallyExpanded: !isConcluso,
+                                                      initiallyExpanded: false,
+                                                      maintainState: true,
                                                       tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                                                       collapsedBackgroundColor: isConcluso ? Colors.grey.shade100 : Colors.deepPurple.shade50,
                                                       backgroundColor: isConcluso ? Colors.grey.shade100 : Colors.deepPurple.shade50,
@@ -1428,19 +1430,21 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                       children: [
                                                         Container(
                                                           color: isConcluso ? Colors.grey.shade50 : Colors.white,
-                                                          child: ListView.separated(
-                                                            shrinkWrap: true,
-                                                            physics: const NeverScrollableScrollPhysics(),
-                                                            itemCount: lezioniTrimestre.length,
-                                                            separatorBuilder: (_, __) => Divider(
-                                                              height: 1,
-                                                              color: isConcluso ? Colors.grey.shade300 : Colors.grey.shade200,
-                                                            ),
-                                                            itemBuilder: (ctx, lIdx) {
-                                                              final l = lezioniTrimestre[lIdx];
-                                                              final dataFormatted = _formatDataItaliano(l.data);
+                                                          child: Column(
+                                                            mainAxisSize: MainAxisSize.min,
+                                                            children: [
+                                                              for (int lIdx = 0; lIdx < lezioniTrimestre.length; lIdx++) ...[
+                                                                if (lIdx > 0)
+                                                                  Divider(
+                                                                    height: 1,
+                                                                    color: isConcluso ? Colors.grey.shade300 : Colors.grey.shade200,
+                                                                  ),
+                                                                Builder(
+                                                                  builder: (ctx) {
+                                                                    final l = lezioniTrimestre[lIdx];
+                                                                    final dataFormatted = _formatDataItaliano(l.data);
 
-                                                              return ListTile(
+                                                                    return ListTile(
                                                                 dense: true,
                                                                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
                                                                 leading: Container(
@@ -1578,9 +1582,12 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                                     ),
                                                                   ],
                                                                 ),
-                                                                onTap: () => _showEditLezioneDialog(l),
-                                                              );
-                                                            },
+                                                                        onTap: () => _showEditLezioneDialog(l),
+                                                                      );
+                                                                    },
+                                                                  ),
+                                                              ],
+                                                            ],
                                                           ),
                                                         ),
                                                       ],
