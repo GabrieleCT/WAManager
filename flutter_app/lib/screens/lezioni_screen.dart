@@ -403,6 +403,13 @@ class _LezioniScreenState extends State<LezioniScreen> {
     );
   }
 
+  String _defaultTrimestreForDate(DateTime date) {
+    if (date.month >= 9 && date.month <= 12) return '1° Trimestre';
+    if (date.month >= 1 && date.month <= 3) return '2° Trimestre';
+    if (date.month >= 4 && date.month <= 6) return '3° Trimestre';
+    return '4° Trimestre';
+  }
+
   // ─── WIZARD AGGIUNGI TRIMESTRE ────────────────────────────────
   void _showAddTrimestreWizard() {
     if (_corsi.isEmpty) {
@@ -419,7 +426,8 @@ class _LezioniScreenState extends State<LezioniScreen> {
     String selectedGiorno = selectedCorso.giornoSettimana;
     final orarioCtl = TextEditingController(text: selectedCorso.orario);
     DateTime selectedDataInizio = _prossimoGiorno(_giornoStringToInt(selectedGiorno));
-    String selectedTrimestre = '1° Trimestre';
+    String selectedTrimestre = _defaultTrimestreForDate(selectedDataInizio);
+    bool trimestreManualOverride = false;
     int numeroLezioni = 12;
 
     List<DateTime> dateProposte = [];
@@ -499,19 +507,33 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                 selectedGiorno = found.giornoSettimana;
                                 orarioCtl.text = found.orario;
                                 selectedDataInizio = _prossimoGiorno(_giornoStringToInt(selectedGiorno));
+                                if (!trimestreManualOverride) {
+                                  selectedTrimestre = _defaultTrimestreForDate(selectedDataInizio);
+                                }
                               });
                             },
                             onGiornoChanged: (newGiorno) {
                               setWizState(() {
                                 selectedGiorno = newGiorno;
                                 selectedDataInizio = _prossimoGiorno(_giornoStringToInt(newGiorno));
+                                if (!trimestreManualOverride) {
+                                  selectedTrimestre = _defaultTrimestreForDate(selectedDataInizio);
+                                }
                               });
                             },
                             onDataInizioChanged: (picked) {
-                              setWizState(() => selectedDataInizio = picked);
+                              setWizState(() {
+                                selectedDataInizio = picked;
+                                if (!trimestreManualOverride) {
+                                  selectedTrimestre = _defaultTrimestreForDate(picked);
+                                }
+                              });
                             },
                             onTrimestreChanged: (t) {
-                              setWizState(() => selectedTrimestre = t);
+                              setWizState(() {
+                                selectedTrimestre = t;
+                                trimestreManualOverride = true;
+                              });
                             },
                             onNumeroLezioniChanged: (n) {
                               setWizState(() => numeroLezioni = n);
@@ -678,6 +700,7 @@ class _LezioniScreenState extends State<LezioniScreen> {
               Expanded(
                 flex: 3,
                 child: DropdownButtonFormField<String>(
+                  key: ValueKey('trim_$selectedTrimestre'),
                   initialValue: selectedTrimestre,
                   decoration: const InputDecoration(
                     labelText: 'Trimestre *',

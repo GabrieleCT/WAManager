@@ -1777,12 +1777,39 @@ class LezioneViewSet(viewsets.ModelViewSet):
         if not corso:
             return Response({'error': 'Corso non trovato.'}, status=status.HTTP_404_NOT_FOUND)
 
+        from django.db.models import Q
+        has_t1_autunno = Lezione.objects.filter(
+            corso=corso,
+            data__month__in=[9, 10, 11, 12],
+        ).filter(
+            Q(titolo__icontains='1° Trimestre') | Q(titolo__icontains='Primo Trimestre') | Q(titolo='')
+        ).exists()
+
         created = []
-        for item in lezioni_data:
+        for idx_item, item in enumerate(lezioni_data, start=1):
+            raw_titolo = (item.get('titolo') or '').strip()
+            raw_data = item['data']
+            if isinstance(raw_data, str):
+                try:
+                    parsed_dt = datetime.datetime.strptime(raw_data[:10], '%Y-%m-%d').date()
+                except ValueError:
+                    parsed_dt = None
+            else:
+                parsed_dt = raw_data
+
+            if (
+                has_t1_autunno
+                and parsed_dt
+                and parsed_dt.month in (1, 2, 3, 4, 5, 6)
+                and ('1° trimestre' in raw_titolo.lower() or 'primo trimestre' in raw_titolo.lower() or not raw_titolo)
+            ):
+                auto_trim = '2° Trimestre' if parsed_dt.month in (1, 2, 3) else '3° Trimestre'
+                raw_titolo = f"{idx_item}/{len(lezioni_data)} - {auto_trim}"
+
             lez = Lezione(
                 corso=corso,
-                data=item['data'],
-                titolo=item.get('titolo', ''),
+                data=raw_data,
+                titolo=raw_titolo,
                 argomento_id=item.get('argomento')
             )
             lez._skip_renumber = True

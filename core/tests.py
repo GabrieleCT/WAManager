@@ -1712,4 +1712,84 @@ class SondaggioMattutinoLezioniTests(TestCase):
             self.assertEqual(Lezione.objects.filter(corso=corso_senza_lezione, data=today).count(), 0)
 
 
+class TrimestreLezioniTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(username="admin_trim", password="secret")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_crea_trimestre_gennaio_marzo_non_finisce_nel_primo_trimestre(self):
+        from datetime import time
+        from .models import Scuola, Corso, Lezione
+
+        scuola = Scuola.objects.create(nome="San Donato")
+        corso = Corso.objects.create(
+            scuola=scuola,
+            livello="principiante",
+            giorno_settimana="mercoledi",
+            orario=time(19, 30),
+        )
+        Lezione.objects.create(corso=corso, data=date(2026, 9, 30), titolo="1/2 - 1° Trimestre")
+        Lezione.objects.create(corso=corso, data=date(2026, 10, 7), titolo="2/2 - 1° Trimestre")
+
+        # Simula creazione gen-mar anche con etichetta errata "1° Trimestre"
+        res = self.client.post(
+            "/api/lezioni/crea-trimestre/",
+            {
+                "corso": str(corso.id),
+                "lezioni": [
+                    {"data": "2027-01-13", "titolo": "1/2 - 1° Trimestre"},
+                    {"data": "2027-01-20", "titolo": "2/2 - 1° Trimestre"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201)
+
+        t1 = list(Lezione.objects.filter(corso=corso, data__year=2026).order_by("data").values_list("titolo", flat=True))
+        t2 = list(Lezione.objects.filter(corso=corso, data__year=2027).order_by("data").values_list("titolo", flat=True))
+        self.assertEqual(t1, ["1/2 - 1° Trimestre", "2/2 - 1° Trimestre"])
+        self.assertEqual(t2, ["1/2 - 2° Trimestre", "2/2 - 2° Trimestre"])
+
+    def test_migration_separa_trimestri_sovrapposti(self):
+        import importlib
+        from datetime import time
+        from django.apps import apps
+        from .models import Scuola, Corso, Lezione
+
+        mig = importlib.import_module("core.migrations.0066_fix_trimestre_lezioni_gennaio_marzo")
+        scuola = Scuola.objects.create(nome="San Donato Mig")
+        corso = Corso.objects.create(
+            scuola=scuola,
+            livello="principiante",
+            giorno_settimana="mercoledi",
+            orario=time(19, 30),
+        )
+        l1 = Lezione(corso=corso, data=date(2026, 9, 30), titolo="1/4 - 1° Trimestre")
+        l1._skip_renumber = True
+        l1.save()
+        l2 = Lezione(corso=corso, data=date(2026, 10, 7), titolo="2/4 - 1° Trimestre")
+        l2._skip_renumber = True
+        l2.save()
+        l3 = Lezione(corso=corso, data=date(2027, 1, 13), titolo="3/4 - 1° Trimestre")
+        l3._skip_renumber = True
+        l3.save()
+        l4 = Lezione(corso=corso, data=date(2027, 1, 20), titolo="4/4 - 1° Trimestre")
+        l4._skip_renumber = True
+        l4.save()
+
+        mig.separa_trimestri_sovrapposti(apps, None)
+
+        l1.refresh_from_db()
+        l2.refresh_from_db()
+        l3.refresh_from_db()
+        l4.refresh_from_db()
+        self.assertEqual(l1.titolo, "1/2 - 1° Trimestre")
+        self.assertEqual(l2.titolo, "2/2 - 1° Trimestre")
+        self.assertEqual(l3.titolo, "1/2 - 2° Trimestre")
+        self.assertEqual(l4.titolo, "2/2 - 2° Trimestre")
+
+
+
 
