@@ -410,8 +410,19 @@ class _LezioniScreenState extends State<LezioniScreen> {
     return '4° Trimestre';
   }
 
+  String _nextTrimestreForCorso(List<String> sortedTrimestriKeys) {
+    if (sortedTrimestriKeys.isEmpty) return '1° Trimestre';
+    final lastOrder = _trimestreOrder(sortedTrimestriKeys.last);
+    final nextNum = (lastOrder >= 1 && lastOrder < 4) ? lastOrder + 1 : 4;
+    return '$nextNum° Trimestre';
+  }
+
   // ─── WIZARD AGGIUNGI TRIMESTRE ────────────────────────────────
-  void _showAddTrimestreWizard() {
+  void _showAddTrimestreWizard({
+    Corso? initialCorso,
+    String? initialTrimestre,
+    DateTime? initialDataInizio,
+  }) {
     if (_corsi.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Attenzione: devi prima creare almeno un Corso.')),
@@ -420,14 +431,14 @@ class _LezioniScreenState extends State<LezioniScreen> {
     }
 
     int currentStep = 0;
-    String selectedCorsoId = _corsi.first.id;
-    Corso selectedCorso = _corsi.first;
+    Corso selectedCorso = initialCorso ?? _corsi.first;
+    String selectedCorsoId = selectedCorso.id;
 
     String selectedGiorno = selectedCorso.giornoSettimana;
     final orarioCtl = TextEditingController(text: selectedCorso.orario);
-    DateTime selectedDataInizio = _prossimoGiorno(_giornoStringToInt(selectedGiorno));
-    String selectedTrimestre = _defaultTrimestreForDate(selectedDataInizio);
-    bool trimestreManualOverride = false;
+    DateTime selectedDataInizio = initialDataInizio ?? _prossimoGiorno(_giornoStringToInt(selectedGiorno));
+    String selectedTrimestre = initialTrimestre ?? _defaultTrimestreForDate(selectedDataInizio);
+    bool trimestreManualOverride = initialTrimestre != null;
     int numeroLezioni = 12;
 
     List<DateTime> dateProposte = [];
@@ -1443,17 +1454,24 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                                   builder: (ctx) {
                                                                     final l = lezioniTrimestre[lIdx];
                                                                     final dataFormatted = _formatDataItaliano(l.data);
+                                                                    final dataLez = DateTime.tryParse(l.data);
+                                                                    final isSvolta = dataLez != null && dataLez.isBefore(today);
 
                                                                     return ListTile(
+                                                                      tileColor: isSvolta ? Colors.green.shade50.withValues(alpha: 0.55) : Colors.white,
                                                                 dense: true,
-                                                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                                                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                                                                 leading: Container(
                                                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                                                   decoration: BoxDecoration(
-                                                                    color: isConcluso ? Colors.grey.shade200 : Colors.deepPurple.shade50,
+                                                                    color: isSvolta
+                                                                        ? Colors.green.shade100
+                                                                        : (isConcluso ? Colors.grey.shade200 : Colors.deepPurple.shade50),
                                                                     borderRadius: BorderRadius.circular(6),
                                                                     border: Border.all(
-                                                                      color: isConcluso ? Colors.grey.shade400 : Colors.deepPurple.shade200,
+                                                                      color: isSvolta
+                                                                          ? Colors.green.shade400
+                                                                          : (isConcluso ? Colors.grey.shade400 : Colors.deepPurple.shade200),
                                                                     ),
                                                                   ),
                                                                   child: Text(
@@ -1463,7 +1481,9 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                                     style: TextStyle(
                                                                       fontSize: 11,
                                                                       fontWeight: FontWeight.bold,
-                                                                      color: isConcluso ? Colors.grey.shade800 : Colors.deepPurple.shade900,
+                                                                      color: isSvolta
+                                                                          ? Colors.green.shade900
+                                                                          : (isConcluso ? Colors.grey.shade800 : Colors.deepPurple.shade900),
                                                                     ),
                                                                   ),
                                                                 ),
@@ -1474,7 +1494,7 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                                       style: TextStyle(
                                                                         fontWeight: FontWeight.bold,
                                                                         fontSize: 13,
-                                                                        color: isConcluso ? Colors.grey.shade800 : Colors.black87,
+                                                                        color: isSvolta ? Colors.green.shade900 : Colors.black87,
                                                                       ),
                                                                     ),
                                                                     if (l.titolo.isNotEmpty) ...[
@@ -1484,17 +1504,36 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                                           l.titolo,
                                                                           style: TextStyle(
                                                                             fontSize: 12,
-                                                                            color: isConcluso ? Colors.grey.shade600 : Colors.deepPurple.shade700,
+                                                                            color: isSvolta ? Colors.green.shade800 : Colors.deepPurple.shade700,
                                                                             fontWeight: FontWeight.w500,
                                                                           ),
                                                                           overflow: TextOverflow.ellipsis,
                                                                         ),
                                                                       ),
                                                                     ],
+                                                                    const SizedBox(width: 8),
+                                                                    Container(
+                                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                                                      decoration: BoxDecoration(
+                                                                        color: isSvolta ? Colors.green.shade100 : Colors.amber.shade50,
+                                                                        borderRadius: BorderRadius.circular(10),
+                                                                        border: Border.all(
+                                                                          color: isSvolta ? Colors.green.shade400 : Colors.amber.shade300,
+                                                                        ),
+                                                                      ),
+                                                                      child: Text(
+                                                                        isSvolta ? 'Svolta' : 'Da svolgere',
+                                                                        style: TextStyle(
+                                                                          fontSize: 10,
+                                                                          fontWeight: FontWeight.bold,
+                                                                          color: isSvolta ? Colors.green.shade900 : Colors.amber.shade900,
+                                                                        ),
+                                                                      ),
+                                                                    ),
                                                                   ],
                                                                 ),
                                                                 subtitle: Padding(
-                                                                  padding: const EdgeInsets.only(top: 3),
+                                                                  padding: const EdgeInsets.only(top: 4),
                                                                   child: Wrap(
                                                                     spacing: 8,
                                                                     runSpacing: 4,
@@ -1504,10 +1543,10 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                                         Container(
                                                                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                                                           decoration: BoxDecoration(
-                                                                            color: isConcluso ? Colors.grey.shade200 : Colors.deepPurple.shade50,
+                                                                            color: isSvolta ? Colors.white : Colors.deepPurple.shade50,
                                                                             borderRadius: BorderRadius.circular(4),
                                                                             border: Border.all(
-                                                                              color: isConcluso ? Colors.grey.shade300 : Colors.deepPurple.shade200,
+                                                                              color: isSvolta ? Colors.green.shade300 : Colors.deepPurple.shade200,
                                                                             ),
                                                                           ),
                                                                           child: Row(
@@ -1516,13 +1555,13 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                                               Icon(
                                                                                 Icons.menu_book,
                                                                                 size: 12,
-                                                                                color: isConcluso ? Colors.grey.shade600 : Colors.deepPurple,
+                                                                                color: isSvolta ? Colors.green.shade800 : Colors.deepPurple,
                                                                               ),
                                                                               const SizedBox(width: 4),
                                                                               Text(
                                                                                 l.argomentoTitolo!,
                                                                                 style: TextStyle(
-                                                                                  color: isConcluso ? Colors.grey.shade700 : Colors.deepPurple,
+                                                                                  color: isSvolta ? Colors.green.shade900 : Colors.deepPurple,
                                                                                   fontSize: 11,
                                                                                   fontWeight: FontWeight.bold,
                                                                                 ),
@@ -1543,10 +1582,23 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                                             style: TextStyle(color: Colors.grey, fontSize: 11, fontStyle: FontStyle.italic),
                                                                           ),
                                                                         ),
-                                                                      Text(
-                                                                        '👥  /  presenti',
-                                                                        style: TextStyle(color: Colors.grey.shade800, fontSize: 11),
-                                                                      ),
+                                                                      if (isSvolta)
+                                                                        Container(
+                                                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                                          decoration: BoxDecoration(
+                                                                            color: Colors.white,
+                                                                            borderRadius: BorderRadius.circular(4),
+                                                                            border: Border.all(color: Colors.green.shade300),
+                                                                          ),
+                                                                          child: Text(
+                                                                            'Leader: ${l.presentiLeader} • Follower: ${l.presentiFollower} (${l.presentiCount}/${l.presenzeTotali} presenti)',
+                                                                            style: TextStyle(
+                                                                              color: Colors.green.shade900,
+                                                                              fontSize: 11,
+                                                                              fontWeight: FontWeight.w600,
+                                                                            ),
+                                                                          ),
+                                                                        ),
                                                                     ],
                                                                   ),
                                                                 ),
@@ -1583,7 +1635,8 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                                   ],
                                                                 ),
                                                                         onTap: () => _showEditLezioneDialog(l),
-                                                                      );
+                                                                      ),
+                                                                    );
                                                                     },
                                                                   ),
                                                               ],
@@ -1595,6 +1648,39 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                   ),
                                                 );
                                               }),
+                                            Padding(
+                                              padding: const EdgeInsets.fromLTRB(8, 2, 8, 12),
+                                              child: Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: OutlinedButton.icon(
+                                                  style: OutlinedButton.styleFrom(
+                                                    foregroundColor: Colors.deepPurple,
+                                                    side: BorderSide(color: Colors.deepPurple.shade200),
+                                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                                  ),
+                                                  icon: const Icon(Icons.date_range, size: 18),
+                                                  label: Text('Aggiungi ${_nextTrimestreForCorso(sortedTrimestriKeys)}'),
+                                                  onPressed: () {
+                                                    final nextTrim = _nextTrimestreForCorso(sortedTrimestriKeys);
+                                                    DateTime? nextStart;
+                                                    if (sortedTrimestriKeys.isNotEmpty) {
+                                                      final lastList = trimestriMap[sortedTrimestriKeys.last];
+                                                      if (lastList != null && lastList.isNotEmpty) {
+                                                        final lastDt = DateTime.tryParse(lastList.last.data);
+                                                        if (lastDt != null) {
+                                                          nextStart = lastDt.add(const Duration(days: 7));
+                                                        }
+                                                      }
+                                                    }
+                                                    _showAddTrimestreWizard(
+                                                      initialCorso: corso,
+                                                      initialTrimestre: nextTrim,
+                                                      initialDataInizio: nextStart,
+                                                    );
+                                                  },
+                                                ),
+                                              ),
+                                            ),
                                           ],
                                         ),
                                       );

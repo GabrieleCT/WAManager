@@ -452,6 +452,8 @@ class Lezione {
   final String? argomentoTitolo;
   final int presenzeTotali;
   final int presentiCount;
+  final int presentiLeader;
+  final int presentiFollower;
 
   Lezione({
     required this.id,
@@ -466,6 +468,8 @@ class Lezione {
     this.argomentoTitolo,
     this.presenzeTotali = 0,
     this.presentiCount = 0,
+    this.presentiLeader = 0,
+    this.presentiFollower = 0,
   });
 
   String get orarioEffettivo {
@@ -505,6 +509,8 @@ class Lezione {
       argomentoTitolo: json['argomento_titolo'],
       presenzeTotali: json['presenze_totali'] ?? 0,
       presentiCount: json['presenti_count'] ?? 0,
+      presentiLeader: json['presenti_leader'] ?? 0,
+      presentiFollower: json['presenti_follower'] ?? 0,
     );
   }
 

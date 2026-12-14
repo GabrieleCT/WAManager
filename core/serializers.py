@@ -303,13 +303,15 @@ class LezioneSerializer(serializers.ModelSerializer):
     argomento_titolo = serializers.CharField(source='argomento.titolo', read_only=True)
     presenze_totali = serializers.IntegerField(source='presenze.count', read_only=True)
     presenti_count = serializers.SerializerMethodField()
+    presenti_leader = serializers.SerializerMethodField()
+    presenti_follower = serializers.SerializerMethodField()
 
     class Meta:
         model = Lezione
         fields = [
             'id', 'corso', 'corso_descrizione', 'corso_orario', 'scuola_id', 'scuola_nome',
             'data', 'titolo', 'argomento', 'argomento_titolo',
-            'presenze_totali', 'presenti_count'
+            'presenze_totali', 'presenti_count', 'presenti_leader', 'presenti_follower'
         ]
 
     def to_internal_value(self, data):
@@ -331,6 +333,12 @@ class LezioneSerializer(serializers.ModelSerializer):
 
     def get_presenti_count(self, obj):
         return obj.presenze.filter(presente=True).count()
+
+    def get_presenti_leader(self, obj):
+        return obj.presenze.filter(presente=True, allievo__ruolo='leader').count()
+
+    def get_presenti_follower(self, obj):
+        return obj.presenze.filter(presente=True, allievo__ruolo='follower').count()
 
 
 class PresenzaSerializer(serializers.ModelSerializer):
