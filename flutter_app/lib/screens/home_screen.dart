@@ -140,7 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
       icon: Icons.account_balance_outlined,
       selectedIcon: Icons.account_balance,
       widget: BilancioScreen(),
-      availableOnMobile: false, // Esclusa da Mobile
+      availableOnMobile: true,
     ),
     _NavItem(
       section: NavSection.asd,
@@ -547,6 +547,16 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Icons.receipt_long_rounded,
             primaryColor: Colors.deepOrange.shade700,
             onTap: () => setState(() => _currentSection = NavSection.ricevute),
+          ),
+          const SizedBox(height: 10),
+
+          // Card Bilancio
+          _buildBigMenuCard(
+            title: 'Bilancio',
+            subtitle: 'Prima nota cassa e bilancio mensile',
+            icon: Icons.account_balance_rounded,
+            primaryColor: Colors.teal.shade800,
+            onTap: () => setState(() => _currentSection = NavSection.bilancio),
           ),
           const SizedBox(height: 10),
 

@@ -10,22 +10,9 @@ class BilancioScreen extends StatefulWidget {
   State<BilancioScreen> createState() => _BilancioScreenState();
 }
 
-class _BilancioScreenState extends State<BilancioScreen> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _BilancioScreenState extends State<BilancioScreen> {
   int _selectedAnno = DateTime.now().year < 2026 ? 2026 : DateTime.now().year;
   final Set<int> _anniDisponibili = {2026};
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 4, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
 
   void _onAnniLoaded(List<int> anni) {
     if (anni.isNotEmpty) {
@@ -126,60 +113,67 @@ class _BilancioScreenState extends State<BilancioScreen> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
+    final isMobile = MediaQuery.of(context).size.width < 800;
+
+    return DefaultTabController(
+      length: isMobile ? 2 : 4,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.account_balance, color: Colors.teal),
+              const SizedBox(width: 8),
+              const Text(
+                'Bilancio',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(width: 14),
+              _buildYearSelector(),
+            ],
+          ),
+          bottom: TabBar(
+            indicatorColor: Colors.teal,
+            labelColor: Colors.teal.shade900,
+            unselectedLabelColor: Colors.grey.shade700,
+            tabs: [
+              const Tab(
+                icon: Icon(Icons.point_of_sale),
+                text: 'Prima Nota Cassa',
+              ),
+              const Tab(
+                icon: Icon(Icons.calendar_month),
+                text: 'Bilancio Mensile',
+              ),
+              if (!isMobile) ...[
+                const Tab(
+                  icon: Icon(Icons.assessment),
+                  text: 'Bilancio Annuale',
+                ),
+                const Tab(
+                  icon: Icon(Icons.category),
+                  text: 'Categorie',
+                ),
+              ],
+            ],
+          ),
+        ),
+        body: TabBarView(
           children: [
-            const Icon(Icons.account_balance, color: Colors.teal),
-            const SizedBox(width: 8),
-            const Text(
-              'Bilancio',
-              style: TextStyle(fontWeight: FontWeight.bold),
+            const PrimaNotaCassaView(),
+            BilancioMensileView(
+              selectedAnno: _selectedAnno,
+              onAnniLoaded: _onAnniLoaded,
             ),
-            const SizedBox(width: 14),
-            _buildYearSelector(),
+            if (!isMobile) ...[
+              BilancioAnnualeView(
+                selectedAnno: _selectedAnno,
+                onAnniLoaded: _onAnniLoaded,
+              ),
+              const CategorieBilancioView(),
+            ],
           ],
         ),
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: Colors.teal,
-          labelColor: Colors.teal.shade900,
-          unselectedLabelColor: Colors.grey.shade700,
-          tabs: const [
-            Tab(
-              icon: Icon(Icons.point_of_sale),
-              text: 'Prima Nota Cassa',
-            ),
-            Tab(
-              icon: Icon(Icons.calendar_month),
-              text: 'Bilancio Mensile',
-            ),
-            Tab(
-              icon: Icon(Icons.assessment),
-              text: 'Bilancio Annuale',
-            ),
-            Tab(
-              icon: Icon(Icons.category),
-              text: 'Categorie',
-            ),
-          ],
-        ),
-      ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          const PrimaNotaCassaView(),
-          BilancioMensileView(
-            selectedAnno: _selectedAnno,
-            onAnniLoaded: _onAnniLoaded,
-          ),
-          BilancioAnnualeView(
-            selectedAnno: _selectedAnno,
-            onAnniLoaded: _onAnniLoaded,
-          ),
-          const CategorieBilancioView(),
-        ],
       ),
     );
   }
