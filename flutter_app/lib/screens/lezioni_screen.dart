@@ -1634,11 +1634,10 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                                     ),
                                                                   ],
                                                                 ),
-                                                                        onTap: () => _showEditLezioneDialog(l),
-                                                                      ),
-                                                                    );
-                                                                    },
-                                                                  ),
+                                                                onTap: () => _showEditLezioneDialog(l),
+                                                              );
+                                                            },
+                                                          ),
                                                               ],
                                                             ],
                                                           ),
