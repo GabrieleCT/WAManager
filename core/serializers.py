@@ -40,6 +40,66 @@ def normalize_and_resolve_whatsapp_group(value: str) -> str:
     raise serializers.ValidationError(err_msg)
 
 
+def get_trimestre_corrente_corso(corso):
+    """
+    Determina il codice trimestre in corso ('T1', 'T2', 'T3') per un corso,
+    coerentemente con la logica della UI:
+    - Se ci sono lezioni: il primo trimestre la cui ultima lezione non è ancora passata;
+      se tutti sono conclusi, il trimestre successivo.
+    - Altrimenti in base al mese corrente (Set-Dic -> T1, Gen-Mar -> T2, Apr-Giu -> T3).
+    """
+    import datetime
+    import re
+    from django.utils import timezone
+
+    today = timezone.localdate()
+    lezioni = list(corso.lezioni.all().order_by('data', 'id'))
+
+    if lezioni:
+        by_trimestre = {}
+        for l in lezioni:
+            titolo_lower = (l.titolo or '').lower()
+            trim_num = None
+            m = re.search(r'(\d+)\s*[°ª°]?\s*trimestre', l.titolo or '', re.IGNORECASE)
+            if m:
+                trim_num = int(m.group(1))
+            elif 'primo trimestre' in titolo_lower:
+                trim_num = 1
+            elif 'secondo trimestre' in titolo_lower:
+                trim_num = 2
+            elif 'terzo trimestre' in titolo_lower:
+                trim_num = 3
+            elif l.data.month in (9, 10, 11, 12):
+                trim_num = 1
+            elif l.data.month in (1, 2, 3):
+                trim_num = 2
+            else:
+                trim_num = 3
+
+            key = f'T{min(max(trim_num, 1), 3)}'
+            by_trimestre.setdefault(key, []).append(l)
+
+        last_concluded = None
+        for key in sorted(by_trimestre.keys()):
+            last_date = by_trimestre[key][-1].data
+            if today > last_date:
+                last_concluded = key
+            else:
+                return key
+
+        if last_concluded == 'T1':
+            return 'T2'
+        return 'T3'
+
+    if today.month in (9, 10, 11, 12):
+        return 'T1'
+    if today.month in (1, 2, 3):
+        return 'T2'
+    if today.month in (4, 5, 6):
+        return 'T3'
+    return 'T1'
+
+
 class ScuolaSerializer(serializers.ModelSerializer):
     corsi_count = serializers.IntegerField(source='corsi.count', read_only=True)
     allievi_count = serializers.SerializerMethodField()
@@ -60,7 +120,13 @@ class ScuolaSerializer(serializers.ModelSerializer):
         return Allievo.objects.filter(corso__scuola=obj, is_prospect=True).count()
 
     def get_paganti_count(self, obj):
-        return Pagamento.objects.filter(corso__scuola=obj).values('allievo').distinct().count()
+        paganti_ids = set()
+        for c in obj.corsi.all():
+            trim = get_trimestre_corrente_corso(c)
+            paganti_ids.update(
+                Pagamento.objects.filter(corso=c, trimestre=trim).values_list('allievo_id', flat=True)
+            )
+        return len(paganti_ids)
 
     def validate_gruppo_whatsapp(self, value):
         return normalize_and_resolve_whatsapp_group(value)
@@ -97,7 +163,8 @@ class CorsoSerializer(serializers.ModelSerializer):
         return obj.allievi.filter(is_prospect=True).count()
 
     def get_paganti_count(self, obj):
-        return Pagamento.objects.filter(corso=obj).values('allievo').distinct().count()
+        trim = get_trimestre_corrente_corso(obj)
+        return Pagamento.objects.filter(corso=obj, trimestre=trim).values('allievo').distinct().count()
 
     def get_leaders_count(self, obj):
         return obj.allievi.filter(ruolo='leader').count()

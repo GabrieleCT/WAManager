@@ -1791,5 +1791,49 @@ class TrimestreLezioniTests(TestCase):
         self.assertEqual(l4.titolo, "2/2 - 2° Trimestre")
 
 
+class PagantiTrimestreCorrenteTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(username="admin_pag", password="secret")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_paganti_count_solo_trimestre_in_corso(self):
+        from datetime import time, timedelta
+        from decimal import Decimal
+        from django.utils import timezone
+        from .models import Scuola, Corso, Lezione, Pagamento
+
+        today = timezone.localdate()
+        scuola = Scuola.objects.create(nome="Sede Paganti")
+        corso = Corso.objects.create(
+            scuola=scuola,
+            livello="principiante",
+            giorno_settimana="mercoledi",
+            orario=time(19, 30),
+        )
+        # 1° Trimestre concluso
+        Lezione.objects.create(corso=corso, data=today - timedelta(days=30), titolo="1/1 - 1° Trimestre")
+        # 2° Trimestre in corso
+        Lezione.objects.create(corso=corso, data=today + timedelta(days=7), titolo="1/1 - 2° Trimestre")
+
+        a1 = Allievo.objects.create(nome="Mario", cognome="Rossi", ruolo="leader", corso=corso)
+        a2 = Allievo.objects.create(nome="Laura", cognome="Bianchi", ruolo="follower", corso=corso)
+
+        # Entrambi pagano il T1, ma solo a1 paga il T2
+        Pagamento.objects.create(allievo=a1, corso=corso, trimestre="T1", importo=Decimal("100.00"), data_pagamento=today)
+        Pagamento.objects.create(allievo=a2, corso=corso, trimestre="T1", importo=Decimal("100.00"), data_pagamento=today)
+        Pagamento.objects.create(allievo=a1, corso=corso, trimestre="T2", importo=Decimal("100.00"), data_pagamento=today)
+
+        res_corso = self.client.get(f"/api/corsi/{corso.id}/")
+        self.assertEqual(res_corso.status_code, 200)
+        self.assertEqual(res_corso.json()["paganti_count"], 1)
+
+        res_scuola = self.client.get(f"/api/scuole/{scuola.id}/")
+        self.assertEqual(res_scuola.status_code, 200)
+        self.assertEqual(res_scuola.json()["paganti_count"], 1)
+
+
+
 
 
