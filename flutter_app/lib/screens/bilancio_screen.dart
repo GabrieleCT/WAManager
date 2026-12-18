@@ -204,6 +204,7 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
   int? _filterAnno = DateTime.now().year < 2026 ? 2026 : DateTime.now().year;
   int? _filterMese;
   final TextEditingController _searchController = TextEditingController();
+  bool _showMobileFilters = false;
 
   final List<String> _categoriePredefinite = [
     'Quote corsi',
@@ -660,10 +661,14 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
       body: Column(
         children: [
           // KPI / Header Riepilogo
-          _buildKpiBanner(),
+          isDesktop ? _buildKpiBanner() : _buildCompactMobileKpiBanner(),
 
-          // Barra Filtri
-          _buildFilterBar(),
+          // Barra Filtri (su mobile collassabile per risparmiare spazio)
+          if (isDesktop)
+            _buildFilterBar()
+          else
+            _buildMobileFilterHeader(),
+          if (!isDesktop && _showMobileFilters) _buildFilterBar(),
 
           // Vista Tabellare Movimenti
           Expanded(
@@ -692,6 +697,115 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
                     : isDesktop
                         ? _buildDesktopTable()
                         : _buildMobileCards(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompactMobileKpiBanner() {
+    final double entrate = _riepilogo?.totaleEntrate ?? 0.0;
+    final double uscite = _riepilogo?.totaleUscite ?? 0.0;
+    final double saldo = _riepilogo?.saldo ?? (entrate - uscite);
+    final int conteggio = _riepilogo?.conteggio ?? _movimenti.length;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildMiniKpiPill('Entrate', _currencyFormat.format(entrate), Colors.green.shade700, Colors.green.shade50),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _buildMiniKpiPill('Uscite', _currencyFormat.format(uscite), Colors.red.shade700, Colors.red.shade50),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _buildMiniKpiPill(
+              'Saldo ($conteggio)',
+              _currencyFormat.format(saldo),
+              saldo >= 0 ? Colors.teal.shade800 : Colors.red.shade800,
+              saldo >= 0 ? Colors.teal.shade50 : Colors.red.shade50,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMiniKpiPill(String label, String value, Color color, Color bgColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            value,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobileFilterHeader() {
+    int activeFilters = 0;
+    if (_filterTipo != null) activeFilters++;
+    if (_filterCategoria != null) activeFilters++;
+    if (_filterMese != null) activeFilters++;
+    if (_searchController.text.trim().isNotEmpty) activeFilters++;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      color: Colors.grey.shade100,
+      child: Row(
+        children: [
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.teal.shade800,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            ),
+            onPressed: () => setState(() => _showMobileFilters = !_showMobileFilters),
+            icon: Icon(_showMobileFilters ? Icons.filter_alt_off : Icons.filter_alt, size: 18),
+            label: Text(
+              activeFilters > 0 ? 'Filtri ($activeFilters)' : 'Filtri',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
+          const Spacer(),
+          if (activeFilters > 0)
+            TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                foregroundColor: Colors.grey.shade700,
+              ),
+              onPressed: _resetFiltri,
+              child: const Text('Reset', style: TextStyle(fontSize: 12)),
+            ),
+          IconButton(
+            icon: const Icon(Icons.refresh, size: 20, color: Colors.teal),
+            tooltip: 'Aggiorna',
+            visualDensity: VisualDensity.compact,
+            onPressed: _loadData,
           ),
         ],
       ),
@@ -753,6 +867,34 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildCompactMensilePill(String label, String value, Color color, Color bgColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            value,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }
@@ -1329,6 +1471,35 @@ class _BilancioMensileViewState extends State<BilancioMensileView> {
   }
 
   Widget _buildKpiBanner(BilancioMensileAnno b) {
+    final isMobile = MediaQuery.of(context).size.width < 650;
+    if (isMobile) {
+      return Container(
+        width: double.infinity,
+        color: Colors.teal.shade50.withValues(alpha: 0.5),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: _buildCompactMensilePill('Entrate ${widget.selectedAnno}', _currencyFormat.format(b.totaleEntrate), Colors.green.shade700, Colors.green.shade50),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: _buildCompactMensilePill('Uscite ${widget.selectedAnno}', _currencyFormat.format(b.totaleUscite), Colors.red.shade700, Colors.red.shade50),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: _buildCompactMensilePill(
+                'Saldo',
+                _currencyFormat.format(b.saldoAnnuale),
+                b.saldoAnnuale >= 0 ? Colors.teal.shade800 : Colors.red.shade800,
+                b.saldoAnnuale >= 0 ? Colors.teal.shade50 : Colors.red.shade50,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       width: double.infinity,
       color: Colors.teal.shade50.withOpacity(0.5),
@@ -1365,6 +1536,34 @@ class _BilancioMensileViewState extends State<BilancioMensileView> {
             icon: b.isAvanzo ? Icons.trending_up : (b.isPerdita ? Icons.trending_down : Icons.trending_flat),
             color: b.isAvanzo ? Colors.green.shade700 : (b.isPerdita ? Colors.red.shade700 : Colors.blueGrey.shade700),
             bgColor: Colors.white,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompactMensilePill(String label, String value, Color color, Color bgColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            value,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -2003,6 +2202,34 @@ class _BilancioAnnualeViewState extends State<BilancioAnnualeView> {
             icon: isAvanzo ? Icons.trending_up : (isPerdita ? Icons.trending_down : Icons.trending_flat),
             color: isAvanzo ? Colors.green.shade700 : (isPerdita ? Colors.red.shade700 : Colors.blueGrey.shade700),
             bgColor: Colors.white,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompactMensilePill(String label, String value, Color color, Color bgColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            value,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -2879,6 +3106,115 @@ class _CategorieBilancioViewState extends State<CategorieBilancioView> {
     );
   }
 
+  Widget _buildCompactMobileKpiBanner() {
+    final double entrate = _riepilogo?.totaleEntrate ?? 0.0;
+    final double uscite = _riepilogo?.totaleUscite ?? 0.0;
+    final double saldo = _riepilogo?.saldo ?? (entrate - uscite);
+    final int conteggio = _riepilogo?.conteggio ?? _movimenti.length;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildMiniKpiPill('Entrate', _currencyFormat.format(entrate), Colors.green.shade700, Colors.green.shade50),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _buildMiniKpiPill('Uscite', _currencyFormat.format(uscite), Colors.red.shade700, Colors.red.shade50),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _buildMiniKpiPill(
+              'Saldo ($conteggio)',
+              _currencyFormat.format(saldo),
+              saldo >= 0 ? Colors.teal.shade800 : Colors.red.shade800,
+              saldo >= 0 ? Colors.teal.shade50 : Colors.red.shade50,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMiniKpiPill(String label, String value, Color color, Color bgColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            value,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobileFilterHeader() {
+    int activeFilters = 0;
+    if (_filterTipo != null) activeFilters++;
+    if (_filterCategoria != null) activeFilters++;
+    if (_filterMese != null) activeFilters++;
+    if (_searchController.text.trim().isNotEmpty) activeFilters++;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      color: Colors.grey.shade100,
+      child: Row(
+        children: [
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.teal.shade800,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            ),
+            onPressed: () => setState(() => _showMobileFilters = !_showMobileFilters),
+            icon: Icon(_showMobileFilters ? Icons.filter_alt_off : Icons.filter_alt, size: 18),
+            label: Text(
+              activeFilters > 0 ? 'Filtri ($activeFilters)' : 'Filtri',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
+          const Spacer(),
+          if (activeFilters > 0)
+            TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                foregroundColor: Colors.grey.shade700,
+              ),
+              onPressed: _resetFiltri,
+              child: const Text('Reset', style: TextStyle(fontSize: 12)),
+            ),
+          IconButton(
+            icon: const Icon(Icons.refresh, size: 20, color: Colors.teal),
+            tooltip: 'Aggiorna',
+            visualDensity: VisualDensity.compact,
+            onPressed: _loadData,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildKpiBanner() {
     final int totEntrate = _categorieEntrate.length;
     final int totUscite = _categorieUscite.length;
@@ -2913,6 +3249,34 @@ class _CategorieBilancioViewState extends State<CategorieBilancioView> {
             icon: Icons.arrow_upward,
             color: Colors.red.shade700,
             bgColor: Colors.red.shade50,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompactMensilePill(String label, String value, Color color, Color bgColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            value,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
