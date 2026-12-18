@@ -871,34 +871,6 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
     );
   }
 
-  Widget _buildCompactMensilePill(String label, String value, Color color, Color bgColor) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(
-            value,
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildKpiCard({
     required String title,
     required String value,
@@ -1490,9 +1462,9 @@ class _BilancioMensileViewState extends State<BilancioMensileView> {
             Expanded(
               child: _buildCompactMensilePill(
                 'Saldo',
-                _currencyFormat.format(b.saldoAnnuale),
-                b.saldoAnnuale >= 0 ? Colors.teal.shade800 : Colors.red.shade800,
-                b.saldoAnnuale >= 0 ? Colors.teal.shade50 : Colors.red.shade50,
+                _currencyFormat.format(b.saldoTotale),
+                b.saldoTotale >= 0 ? Colors.teal.shade800 : Colors.red.shade800,
+                b.saldoTotale >= 0 ? Colors.teal.shade50 : Colors.red.shade50,
               ),
             ),
           ],
@@ -1536,34 +1508,6 @@ class _BilancioMensileViewState extends State<BilancioMensileView> {
             icon: b.isAvanzo ? Icons.trending_up : (b.isPerdita ? Icons.trending_down : Icons.trending_flat),
             color: b.isAvanzo ? Colors.green.shade700 : (b.isPerdita ? Colors.red.shade700 : Colors.blueGrey.shade700),
             bgColor: Colors.white,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCompactMensilePill(String label, String value, Color color, Color bgColor) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(
-            value,
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -2202,34 +2146,6 @@ class _BilancioAnnualeViewState extends State<BilancioAnnualeView> {
             icon: isAvanzo ? Icons.trending_up : (isPerdita ? Icons.trending_down : Icons.trending_flat),
             color: isAvanzo ? Colors.green.shade700 : (isPerdita ? Colors.red.shade700 : Colors.blueGrey.shade700),
             bgColor: Colors.white,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCompactMensilePill(String label, String value, Color color, Color bgColor) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(
-            value,
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -3249,34 +3165,6 @@ class _CategorieBilancioViewState extends State<CategorieBilancioView> {
             icon: Icons.arrow_upward,
             color: Colors.red.shade700,
             bgColor: Colors.red.shade50,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCompactMensilePill(String label, String value, Color color, Color bgColor) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(
-            value,
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
