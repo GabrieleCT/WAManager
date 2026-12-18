@@ -1442,6 +1442,34 @@ class _BilancioMensileViewState extends State<BilancioMensileView> {
     );
   }
 
+  Widget _buildCompactMensilePill(String label, String value, Color color, Color bgColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            value,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildKpiBanner(BilancioMensileAnno b) {
     final isMobile = MediaQuery.of(context).size.width < 650;
     if (isMobile) {
@@ -3017,115 +3045,6 @@ class _CategorieBilancioViewState extends State<CategorieBilancioView> {
                       ),
           ),
 
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCompactMobileKpiBanner() {
-    final double entrate = _riepilogo?.totaleEntrate ?? 0.0;
-    final double uscite = _riepilogo?.totaleUscite ?? 0.0;
-    final double saldo = _riepilogo?.saldo ?? (entrate - uscite);
-    final int conteggio = _riepilogo?.conteggio ?? _movimenti.length;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _buildMiniKpiPill('Entrate', _currencyFormat.format(entrate), Colors.green.shade700, Colors.green.shade50),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: _buildMiniKpiPill('Uscite', _currencyFormat.format(uscite), Colors.red.shade700, Colors.red.shade50),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: _buildMiniKpiPill(
-              'Saldo ($conteggio)',
-              _currencyFormat.format(saldo),
-              saldo >= 0 ? Colors.teal.shade800 : Colors.red.shade800,
-              saldo >= 0 ? Colors.teal.shade50 : Colors.red.shade50,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMiniKpiPill(String label, String value, Color color, Color bgColor) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(
-            value,
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMobileFilterHeader() {
-    int activeFilters = 0;
-    if (_filterTipo != null) activeFilters++;
-    if (_filterCategoria != null) activeFilters++;
-    if (_filterMese != null) activeFilters++;
-    if (_searchController.text.trim().isNotEmpty) activeFilters++;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      color: Colors.grey.shade100,
-      child: Row(
-        children: [
-          TextButton.icon(
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.teal.shade800,
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            ),
-            onPressed: () => setState(() => _showMobileFilters = !_showMobileFilters),
-            icon: Icon(_showMobileFilters ? Icons.filter_alt_off : Icons.filter_alt, size: 18),
-            label: Text(
-              activeFilters > 0 ? 'Filtri ($activeFilters)' : 'Filtri',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-          ),
-          const Spacer(),
-          if (activeFilters > 0)
-            TextButton(
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                foregroundColor: Colors.grey.shade700,
-              ),
-              onPressed: _resetFiltri,
-              child: const Text('Reset', style: TextStyle(fontSize: 12)),
-            ),
-          IconButton(
-            icon: const Icon(Icons.refresh, size: 20, color: Colors.teal),
-            tooltip: 'Aggiorna',
-            visualDensity: VisualDensity.compact,
-            onPressed: _loadData,
-          ),
         ],
       ),
     );
