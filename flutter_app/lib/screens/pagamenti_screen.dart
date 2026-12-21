@@ -597,10 +597,18 @@ class _PagamentiScreenState extends State<PagamentiScreen> {
                   'pagamento': p.id,
                 };
 
+                String telefonoAllievo = '';
+                if (selectedAllievoId != null && selectedAllievoId!.isNotEmpty) {
+                  final found = _allievi.where((a) => a.id == selectedAllievoId).toList();
+                  if (found.isNotEmpty) {
+                    telefonoAllievo = found.first.telefono;
+                  }
+                }
+
                 if (ctx.mounted) Navigator.pop(ctx);
                 await _eseguiEmissioneRicevutaConProgresso(
                   payload: payload,
-                  telefonoAllievo: p.allievoTelefono ?? '',
+                  telefonoAllievo: telefonoAllievo,
                 );
               },
             ),
