@@ -597,41 +597,214 @@ class _PagamentiScreenState extends State<PagamentiScreen> {
                   'pagamento': p.id,
                 };
 
-                final nuovaRicevuta = await _api.createRicevuta(payload);
                 if (ctx.mounted) Navigator.pop(ctx);
-
-                if (nuovaRicevuta != null) {
-                  _loadAll();
-                  if (mounted) {
-                    final messenger = ScaffoldMessenger.of(context);
-                    messenger.clearSnackBars();
-                    messenger.showSnackBar(
-                      SnackBar(
-                        content: Text('Ricevuta ${nuovaRicevuta.numeroDisplay} emessa con successo!'),
-                        behavior: SnackBarBehavior.floating,
-                        duration: const Duration(seconds: 4),
-                        showCloseIcon: true,
-                        action: SnackBarAction(
-                          label: 'Stampa PDF',
-                          onPressed: () {
-                            messenger.hideCurrentSnackBar();
-                            _stampaRicevutaEmessa(nuovaRicevuta);
-                          },
-                        ),
-                      ),
-                    );
-                  }
-                } else {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Errore durante l\'emissione della ricevuta.')),
-                    );
-                  }
-                }
+                await _eseguiEmissioneRicevutaConProgresso(
+                  payload: payload,
+                  telefonoAllievo: p.allievoTelefono ?? '',
+                );
               },
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _eseguiEmissioneRicevutaConProgresso({
+    required Map<String, dynamic> payload,
+    required String telefonoAllievo,
+  }) async {
+    // Stati: 'pending' | 'running' | 'success' | 'error'
+    final List<String> stepStates = ['running', 'pending', 'pending', 'pending'];
+    final List<String?> stepDetails = [null, null, null, null];
+    bool completed = false;
+    Ricevuta? nuovaRicevuta;
+    StateSetter? modalSetState;
+
+    void updateStep(int index, String state, [String? detail]) {
+      stepStates[index] = state;
+      stepDetails[index] = detail;
+      modalSetState?.call(() {});
+    }
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDlgState) {
+          modalSetState = setDlgState;
+          return AlertDialog(
+            title: Row(
+              children: [
+                Icon(
+                  completed ? Icons.receipt_long : Icons.sync,
+                  color: Colors.teal.shade700,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text('Emissione Ricevuta', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _buildProgressStepRow('1. Emissione ricevuta su sistema', stepStates[0], stepDetails[0]),
+                  _buildProgressStepRow('2. Inserimento come Prima Nota', stepStates[1], stepDetails[1]),
+                  _buildProgressStepRow('3. Caricamento su Google Drive', stepStates[2], stepDetails[2]),
+                  _buildProgressStepRow('4. Invio su WhatsApp all\'allievo', stepStates[3], stepDetails[3]),
+                ],
+              ),
+            ),
+            actions: [
+              if (completed && nuovaRicevuta != null)
+                TextButton.icon(
+                  icon: const Icon(Icons.picture_as_pdf),
+                  label: const Text('Stampa PDF'),
+                  onPressed: () {
+                    Navigator.pop(dlgCtx);
+                    _stampaRicevutaEmessa(nuovaRicevuta!);
+                  },
+                ),
+              ElevatedButton(
+                onPressed: completed ? () => Navigator.pop(dlgCtx) : null,
+                child: Text(completed ? 'Chiudi' : 'Attendere...'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    // Step 1: Emissione ricevuta su sistema
+    try {
+      nuovaRicevuta = await _api.createRicevuta(payload);
+      if (nuovaRicevuta != null) {
+        updateStep(0, 'success', 'Ricevuta ${nuovaRicevuta.numeroDisplay} emessa');
+      } else {
+        updateStep(0, 'error', 'Errore durante la creazione della ricevuta');
+      }
+    } catch (e) {
+      updateStep(0, 'error', e.toString());
+    }
+
+    if (nuovaRicevuta == null) {
+      updateStep(1, 'error', 'Non eseguito (emissione fallita)');
+      updateStep(2, 'error', 'Non eseguito (emissione fallita)');
+      updateStep(3, 'error', 'Non eseguito (emissione fallita)');
+      completed = true;
+      modalSetState?.call(() {});
+      return;
+    }
+
+    // Step 2: Inserimento come Prima Nota
+    updateStep(1, 'running');
+    try {
+      final resPn = await _api.inserisciRicevutaInCassa(
+        nuovaRicevuta.id,
+        categoria: 'Quote corsi',
+        descrizione: '${nuovaRicevuta.numeroDisplay} - ${nuovaRicevuta.intestatario}',
+      );
+      if (resPn['success'] == true) {
+        updateStep(1, 'success', 'Registrata in Prima Nota');
+      } else {
+        updateStep(1, 'error', resPn['error']?.toString() ?? 'Errore Prima Nota');
+      }
+    } catch (e) {
+      updateStep(1, 'error', e.toString());
+    }
+
+    // Step 3: Caricamento su Google Drive
+    updateStep(2, 'running');
+    try {
+      final resDrive = await _api.uploadRicevutaToDrive(nuovaRicevuta.id);
+      if (resDrive['success'] == true) {
+        updateStep(2, 'success', 'Caricata su Google Drive');
+      } else {
+        updateStep(2, 'error', resDrive['error']?.toString() ?? 'Errore Google Drive');
+      }
+    } catch (e) {
+      updateStep(2, 'error', e.toString());
+    }
+
+    // Step 4: Invio su WhatsApp all'allievo
+    updateStep(3, 'running');
+    final phone = telefonoAllievo.trim();
+    if (phone.isEmpty) {
+      updateStep(3, 'error', 'Numero di telefono dell\'allievo non presente');
+    } else {
+      try {
+        final resWa = await _api.sendRicevutaWhatsApp(
+          ricevutaId: nuovaRicevuta.id,
+          telefono: phone,
+        );
+        if (resWa['success'] == true) {
+          updateStep(3, 'success', 'Inviata su WhatsApp');
+        } else {
+          updateStep(3, 'error', resWa['error']?.toString() ?? 'Errore invio WhatsApp');
+        }
+      } catch (e) {
+        updateStep(3, 'error', e.toString());
+      }
+    }
+
+    completed = true;
+    modalSetState?.call(() {});
+    _loadAll();
+  }
+
+  Widget _buildProgressStepRow(String title, String state, String? detail) {
+    Widget leading;
+    Color textColor = Colors.black87;
+    if (state == 'running') {
+      leading = const SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(strokeWidth: 2.2),
+      );
+    } else if (state == 'success') {
+      leading = Icon(Icons.check_circle, color: Colors.green.shade700, size: 22);
+      textColor = Colors.green.shade900;
+    } else if (state == 'error') {
+      leading = Icon(Icons.error_outline, color: Colors.red.shade700, size: 22);
+      textColor = Colors.red.shade900;
+    } else {
+      leading = Icon(Icons.radio_button_unchecked, color: Colors.grey.shade400, size: 22);
+      textColor = Colors.grey.shade600;
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(padding: const EdgeInsets.only(top: 1), child: leading),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: textColor),
+                ),
+                if (detail != null && detail.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      detail,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: state == 'error' ? Colors.red.shade700 : Colors.grey.shade700,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
