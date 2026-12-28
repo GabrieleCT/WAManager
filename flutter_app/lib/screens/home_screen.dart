@@ -76,7 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
       icon: Icons.chat_outlined,
       selectedIcon: Icons.chat,
       widget: MessaggisticaScreen(),
-      availableOnMobile: false, // Esclusa da Mobile
+      availableOnMobile: true,
     ),
     _NavItem(
       section: NavSection.lezioni,
@@ -577,6 +577,16 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Icons.menu_book_rounded,
             primaryColor: Colors.purple.shade700,
             onTap: () => setState(() => _currentSection = NavSection.argomenti),
+          ),
+          const SizedBox(height: 10),
+
+          // Card Messaggistica
+          _buildBigMenuCard(
+            title: 'Messaggistica',
+            subtitle: 'Demone sondaggi, template WhatsApp e stato Gateway',
+            icon: Icons.chat_rounded,
+            primaryColor: const Color(0xFF128C7E),
+            onTap: () => setState(() => _currentSection = NavSection.messaggistica),
           ),
           const SizedBox(height: 10),
 
