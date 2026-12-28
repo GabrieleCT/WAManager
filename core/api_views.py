@@ -4884,9 +4884,80 @@ class SocioViewSet(viewsets.ModelViewSet):
                 is_obsolete = latest_socio_update > drive_mod_dt
 
             if is_obsolete and drive_mod_dt:
+                # Scarica il file Excel da Drive per confrontare i singoli campi modificati
+                drive_rows_by_tessera = {}
+                try:
+                    import io
+                    import openpyxl
+                    file_bytes = drive_service.files().get_media(
+                        fileId=drive_file['id'],
+                        supportsAllDrives=True,
+                    ).execute()
+                    wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
+                    ws = wb.active
+                    rows_iter = ws.iter_rows(values_only=True)
+                    headers = next(rows_iter, None)
+                    if headers:
+                        header_idx = {str(h).strip(): idx for idx, h in enumerate(headers) if h is not None}
+                        tess_idx = header_idx.get('N. Tessera', 0)
+                        for row in rows_iter:
+                            if not row or len(row) <= tess_idx:
+                                continue
+                            t_val = str(row[tess_idx] or '').strip()
+                            if t_val:
+                                drive_rows_by_tessera[t_val] = (row, header_idx)
+                except Exception as e_diff:
+                    logger.warning(f"Impossibile leggere dettagli differenze da Excel Drive: {e_diff}")
+
+                def _fmt_drive_cell(val):
+                    if val is None:
+                        return ''
+                    if isinstance(val, (datetime.datetime, datetime.date)):
+                        return val.strftime('%d/%m/%Y')
+                    return str(val).strip()
+
+                def _fmt_quota(val):
+                    try:
+                        return f"{float(val):.2f} €"
+                    except (ValueError, TypeError):
+                        return str(val or '').strip()
+
                 soci_modificati = Socio.objects.filter(updated_at__gt=drive_mod_dt).order_by(Length('numero_tessera'), 'numero_tessera')
                 for s in soci_modificati:
                     is_nuovo = bool(s.created_at and s.created_at > drive_mod_dt)
+                    campi_modificati = []
+                    drive_entry = drive_rows_by_tessera.get(str(s.numero_tessera or '').strip())
+                    if drive_entry and not is_nuovo:
+                        row, h_idx = drive_entry
+                        current_fields = [
+                            ('Cognome', s.cognome or ''),
+                            ('Nome', s.nome or ''),
+                            ('Data Nascita', s.data_nascita.strftime('%d/%m/%Y') if s.data_nascita else ''),
+                            ('Luogo Nascita', s.luogo_nascita or ''),
+                            ('Codice Fiscale', s.codice_fiscale or ''),
+                            ('Residenza', s.indirizzo_residenza or ''),
+                            ('Telefono', s.telefono or ''),
+                            ('Email', s.email or ''),
+                            ('Data Iscrizione', s.data_iscrizione.strftime('%d/%m/%Y') if s.data_iscrizione else ''),
+                            ('Categoria', s.get_categoria_display() or ''),
+                            ('Quota Associativa', _fmt_quota(s.quota_associativa if s.quota_associativa is not None else 0.0)),
+                            ('Stato', 'Attivo' if s.attivo else 'Cessato'),
+                            ('Data Cessazione', s.data_cessazione.strftime('%d/%m/%Y') if s.data_cessazione else ''),
+                            ('Motivo Cessazione', s.get_motivo_cessazione_display() if s.motivo_cessazione else ''),
+                        ]
+                        for label, cur_val in current_fields:
+                            col_i = h_idx.get(label)
+                            if col_i is None or col_i >= len(row):
+                                continue
+                            raw_old = row[col_i]
+                            old_val = _fmt_quota(raw_old) if label == 'Quota Associativa' else _fmt_drive_cell(raw_old)
+                            if old_val != str(cur_val).strip():
+                                campi_modificati.append({
+                                    'campo': label,
+                                    'prima': old_val,
+                                    'dopo': str(cur_val).strip(),
+                                })
+
                     differenze.append({
                         'id': s.id,
                         'numero_tessera': s.numero_tessera,
@@ -4895,6 +4966,7 @@ class SocioViewSet(viewsets.ModelViewSet):
                         'is_nuovo': is_nuovo,
                         'updated_at': s.updated_at.isoformat() if s.updated_at else None,
                         'created_at': s.created_at.isoformat() if s.created_at else None,
+                        'campi_modificati': campi_modificati,
                     })
 
             status_str = 'NON_AGGIORNATO' if is_obsolete else 'AGGIORNATO'

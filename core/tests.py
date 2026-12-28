@@ -1834,6 +1834,75 @@ class PagantiTrimestreCorrenteTests(TestCase):
         self.assertEqual(res_scuola.json()["paganti_count"], 1)
 
 
+class LibroSociDriveDiffTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(username="admin_ls_diff", password="secret")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_drive_status_returns_campi_modificati(self):
+        import io
+        import datetime as dt_mod
+        import openpyxl
+        from unittest.mock import MagicMock, patch
+        from django.utils import timezone
+        from .models import GoogleDriveConfig, Socio
+
+        cfg = GoogleDriveConfig.get_instance()
+        cfg.auth_type = "oauth"
+        cfg.oauth_refresh_token = "dummy_token"
+        cfg.folder_libro_soci_id = "folder_ls"
+        cfg.save()
+
+        socio = Socio.objects.create(
+            numero_tessera="15",
+            cognome="Bottini",
+            nome="Dario",
+            indirizzo_residenza="Via Nuova 20, Milano",
+            attivo=True,
+        )
+        # Simula che il socio sia stato creato prima del file Drive, ma modificato dopo
+        past_created = timezone.now() - dt_mod.timedelta(days=5)
+        Socio.objects.filter(pk=socio.pk).update(created_at=past_created)
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["N. Tessera", "Cognome", "Nome", "Residenza", "Stato"])
+        ws.append(["15", "Bottini", "Dario", "Via Vecchia 10, Milano", "Attivo"])
+        buf = io.BytesIO()
+        wb.save(buf)
+
+        drive_mod_time = (timezone.now() - dt_mod.timedelta(days=1)).isoformat()
+        mock_drive = MagicMock()
+        mock_drive.files().list().execute.return_value = {
+            "files": [
+                {
+                    "id": "drive_ls_1",
+                    "name": "Libro_Soci_20261203.xlsx",
+                    "modifiedTime": drive_mod_time,
+                    "webViewLink": "https://drive.google.com/file/d/drive_ls_1",
+                }
+            ]
+        }
+        mock_drive.files().get_media().execute.return_value = buf.getvalue()
+
+        with patch("core.api_views.get_google_drive_service", return_value=mock_drive):
+            res = self.client.get("/api/soci/drive-status/")
+
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["status"], "NON_AGGIORNATO")
+        self.assertEqual(data["differenze_count"], 1)
+        diff = data["differenze"][0]
+        self.assertEqual(diff["numero_tessera"], "15")
+        self.assertEqual(
+            diff["campi_modificati"],
+            [{"campo": "Residenza", "prima": "Via Vecchia 10, Milano", "dopo": "Via Nuova 20, Milano"}],
+        )
+
+
+
 
 
 

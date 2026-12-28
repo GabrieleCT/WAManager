@@ -207,6 +207,7 @@ class _LibroSociTabState extends State<LibroSociTab> {
                           final isNuovo = diff['is_nuovo'] == true;
                           final attivo = diff['attivo'] == true;
                           final dataMod = _formatDateTimeStr(diff['updated_at'] as String?);
+                          final campiMod = (diff['campi_modificati'] as List?) ?? const [];
                           return ListTile(
                             dense: true,
                             leading: CircleAvatar(
@@ -260,7 +261,52 @@ class _LibroSociTabState extends State<LibroSociTab> {
                                 ),
                               ],
                             ),
-                            subtitle: Text('Data modifica: $dataMod', style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Data modifica: $dataMod', style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+                                if (campiMod.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  ...campiMod.map((c) {
+                                    final m = c as Map<String, dynamic>;
+                                    final campo = (m['campo'] ?? '').toString();
+                                    final prima = (m['prima'] ?? '').toString().trim();
+                                    final dopo = (m['dopo'] ?? '').toString().trim();
+                                    return Padding(
+                                      padding: const EdgeInsets.only(bottom: 3),
+                                      child: Wrap(
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        spacing: 6,
+                                        runSpacing: 2,
+                                        children: [
+                                          Text(
+                                            '$campo:',
+                                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.black87),
+                                          ),
+                                          Text(
+                                            prima.isEmpty ? '(vuoto)' : prima,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: Colors.red.shade800,
+                                              decoration: TextDecoration.lineThrough,
+                                            ),
+                                          ),
+                                          const Icon(Icons.arrow_forward, size: 12, color: Colors.grey),
+                                          Text(
+                                            dopo.isEmpty ? '(vuoto)' : dopo,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.green.shade800,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  }),
+                                ],
+                              ],
+                            ),
                           );
                         },
                       ),
