@@ -479,8 +479,9 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
   // TAB 1: CONFIGURAZIONE DEMONE
   // ─────────────────────────────────────────────────────────────
   Widget _buildTabDemone() {
+    final isMobile = MediaQuery.of(context).size.width < 700;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(isMobile ? 12 : 20),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 850),
@@ -629,34 +630,58 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
                         children: [
                           Icon(Icons.edit_note, color: Colors.indigo),
                           SizedBox(width: 8),
-                          Text('Formato e Testo del Messaggio', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                          Expanded(
+                            child: Text('Formato e Testo del Messaggio', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                          ),
                         ],
                       ),
                       const Divider(height: 28),
 
                       // Tipo invio: Sondaggio WhatsApp o Messaggio semplice
-                      Row(
-                        children: [
-                          Expanded(
-                            child: RadioListTile<bool>(
+                      if (isMobile)
+                        Column(
+                          children: [
+                            RadioListTile<bool>(
+                              contentPadding: EdgeInsets.zero,
                               title: const Text('Sondaggio Interattivo WhatsApp'),
                               subtitle: const Text('Invia un vero sondaggio nativo a scelta singola/multipla'),
                               value: true,
                               groupValue: _isPoll,
                               onChanged: (v) => setState(() => _isPoll = v!),
                             ),
-                          ),
-                          Expanded(
-                            child: RadioListTile<bool>(
+                            RadioListTile<bool>(
+                              contentPadding: EdgeInsets.zero,
                               title: const Text('Messaggio di Testo Semplice'),
                               subtitle: const Text('Invia un normale testo di promemoria nel gruppo'),
                               value: false,
                               groupValue: _isPoll,
                               onChanged: (v) => setState(() => _isPoll = v!),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        )
+                      else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: RadioListTile<bool>(
+                                title: const Text('Sondaggio Interattivo WhatsApp'),
+                                subtitle: const Text('Invia un vero sondaggio nativo a scelta singola/multipla'),
+                                value: true,
+                                groupValue: _isPoll,
+                                onChanged: (v) => setState(() => _isPoll = v!),
+                              ),
+                            ),
+                            Expanded(
+                              child: RadioListTile<bool>(
+                                title: const Text('Messaggio di Testo Semplice'),
+                                subtitle: const Text('Invia un normale testo di promemoria nel gruppo'),
+                                value: false,
+                                groupValue: _isPoll,
+                                onChanged: (v) => setState(() => _isPoll = v!),
+                              ),
+                            ),
+                          ],
+                        ),
                       const SizedBox(height: 16),
 
                       // Campo Testo / Domanda
@@ -801,35 +826,66 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
               const SizedBox(height: 24),
 
               // BOTTONI SALVATAGGIO E TEST
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton.icon(
-                    icon: _executingDaemon
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.play_circle_outline),
-                    label: Text(_executingDaemon ? 'Controllo in corso...' : 'Avvia Demone Adesso per Oggi'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              if (isMobile)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ElevatedButton.icon(
+                      icon: _savingDaemon
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Icon(Icons.save),
+                      label: Text(_savingDaemon ? 'Salvataggio...' : 'Salva Configurazione Demone'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.indigo,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                        textStyle: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      onPressed: (_savingDaemon || _executingDaemon) ? null : _salvaConfigurazioneDemone,
                     ),
-                    onPressed: (_executingDaemon || _savingDaemon) ? null : _eseguiDemoneSubito,
-                  ),
-                  const SizedBox(width: 16),
-                  ElevatedButton.icon(
-                    icon: _savingDaemon
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Icon(Icons.save),
-                    label: Text(_savingDaemon ? 'Salvataggio...' : 'Salva Configurazione Demone'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.indigo,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                      textStyle: const TextStyle(fontWeight: FontWeight.bold),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      icon: _executingDaemon
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.play_circle_outline),
+                      label: Text(_executingDaemon ? 'Controllo in corso...' : 'Avvia Demone Adesso per Oggi'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      ),
+                      onPressed: (_executingDaemon || _savingDaemon) ? null : _eseguiDemoneSubito,
                     ),
-                    onPressed: (_savingDaemon || _executingDaemon) ? null : _salvaConfigurazioneDemone,
-                  ),
-                ],
-              ),
+                  ],
+                )
+              else
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    OutlinedButton.icon(
+                      icon: _executingDaemon
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.play_circle_outline),
+                      label: Text(_executingDaemon ? 'Controllo in corso...' : 'Avvia Demone Adesso per Oggi'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                      ),
+                      onPressed: (_executingDaemon || _savingDaemon) ? null : _eseguiDemoneSubito,
+                    ),
+                    const SizedBox(width: 16),
+                    ElevatedButton.icon(
+                      icon: _savingDaemon
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Icon(Icons.save),
+                      label: Text(_savingDaemon ? 'Salvataggio...' : 'Salva Configurazione Demone'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.indigo,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                        textStyle: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      onPressed: (_savingDaemon || _executingDaemon) ? null : _salvaConfigurazioneDemone,
+                    ),
+                  ],
+                ),
               const SizedBox(height: 40),
             ],
           ),
