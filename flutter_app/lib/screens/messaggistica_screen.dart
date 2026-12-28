@@ -488,44 +488,6 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Banner info
-              Card(
-                color: Colors.blue.shade50,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: Colors.blue.shade200),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_outline, color: Colors.blue, size: 36),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Demone Notturno / Mattutino Automatico',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.blue),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Nei giorni selezionati, all\'orario stabilito (${_formatTimeOfDay(_daemonTime)}), il demone '
-                              'individua in automatico tutti i corsi attivi quel giorno (in base al giorno della settimana del corso o lezioni pianificate) '
-                              'e invia il sondaggio o messaggio al rispettivo gruppo WhatsApp.',
-                              style: const TextStyle(fontSize: 13, height: 1.3),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
               // CARD 1: ORARIO E GIORNI
               Card(
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -787,9 +749,11 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
                               children: [
                                 Icon(Icons.preview, size: 16, color: Colors.green),
                                 SizedBox(width: 6),
-                                Text(
-                                  'Anteprima visualizzazione gruppo WhatsApp:',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.green),
+                                Expanded(
+                                  child: Text(
+                                    'Anteprima visualizzazione gruppo WhatsApp:',
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.green),
+                                  ),
                                 ),
                               ],
                             ),
