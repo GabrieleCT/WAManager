@@ -530,10 +530,12 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
                       const Divider(height: 32),
 
                       // Selezione Orario
-                      Row(
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           const Text('Orario di esecuzione giornaliero:', style: TextStyle(fontSize: 15)),
-                          const Spacer(),
                           OutlinedButton.icon(
                             icon: const Icon(Icons.access_time),
                             label: Text(
