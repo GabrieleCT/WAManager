@@ -959,15 +959,22 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Icon(Icons.access_time_outlined, color: Colors.blueGrey.shade700, size: 20),
-                                const SizedBox(width: 8),
-                                const Text(
-                                  'Orario di invio sollecito:',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.access_time_outlined, color: Colors.blueGrey.shade700, size: 20),
+                                    const SizedBox(width: 8),
+                                    const Text(
+                                      'Orario di invio sollecito:',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                    ),
+                                  ],
                                 ),
-                                const Spacer(),
                                 OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
                                     backgroundColor: Colors.white,
@@ -1108,9 +1115,11 @@ class _MessaggisticaScreenState extends State<MessaggisticaScreen> {
                               children: [
                                 Icon(Icons.chat, size: 16, color: Colors.green),
                                 SizedBox(width: 6),
-                                Text(
-                                  'Anteprima WhatsApp (Esempio con allievo "Marco"):',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.green),
+                                Expanded(
+                                  child: Text(
+                                    'Anteprima WhatsApp (Esempio con allievo "Marco"):',
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.green),
+                                  ),
                                 ),
                               ],
                             ),
