@@ -161,6 +161,7 @@ class _BilancioScreenState extends State<BilancioScreen> {
         body: TabBarView(
           children: [
             PrimaNotaCassaView(
+              key: ValueKey('prima_nota_$_selectedAnno'),
               selectedAnno: _selectedAnno,
             ),
             BilancioMensileView(
