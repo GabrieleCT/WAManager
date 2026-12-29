@@ -205,7 +205,6 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
   // Filtri
   String? _filterTipo; // null (tutti), 'entrata', 'uscita'
   String? _filterCategoria;
-  int? _filterAnno = DateTime.now().year < 2026 ? 2026 : DateTime.now().year;
   int? _filterMese;
   final TextEditingController _searchController = TextEditingController();
   bool _showMobileFilters = false;
@@ -245,7 +244,7 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
     final movimenti = await _api.getMovimentiPrimaNota(
       tipo: _filterTipo,
       categoria: _filterCategoria,
-      anno: _filterAnno,
+      anno: widget.selectedAnno,
       mese: _filterMese,
       search: search.isNotEmpty ? search : null,
     );
@@ -253,7 +252,7 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
     final riepilogo = await _api.getRiepilogoPrimaNota(
       tipo: _filterTipo,
       categoria: _filterCategoria,
-      anno: _filterAnno,
+      anno: widget.selectedAnno,
       mese: _filterMese,
       search: search.isNotEmpty ? search : null,
     );
@@ -271,7 +270,6 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
     setState(() {
       _filterTipo = null;
       _filterCategoria = null;
-      _filterAnno = DateTime.now().year;
       _filterMese = null;
       _searchController.clear();
     });
@@ -915,18 +913,6 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
   }
 
   Widget _buildFilterBar() {
-    final Set<int> anniDisponibili = {2026};
-    if (DateTime.now().year >= 2026) {
-      anniDisponibili.add(DateTime.now().year);
-    }
-    if (_riepilogo != null) {
-      anniDisponibili.addAll(_riepilogo!.anni.where((y) => y >= 2026));
-    }
-    if (_filterAnno != null && _filterAnno! >= 2026) {
-      anniDisponibili.add(_filterAnno!);
-    }
-    final List<int> sortedAnni = anniDisponibili.toList()..sort((a, b) => b.compareTo(a));
-
     final Set<String> catSet = {..._categoriePredefinite};
     if (_riepilogo != null) {
       catSet.addAll(_riepilogo!.categorie);
@@ -941,20 +927,6 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          // Filtro Anno
-          DropdownButton<int?>(
-            value: _filterAnno,
-            hint: const Text('Tutti gli anni'),
-            items: [
-              const DropdownMenuItem(value: null, child: Text('Tutti gli anni')),
-              ...sortedAnni.map((a) => DropdownMenuItem(value: a, child: Text('Anno $a'))),
-            ],
-            onChanged: (val) {
-              setState(() => _filterAnno = val);
-              _loadData();
-            },
-          ),
-
           // Filtro Mese
           DropdownButton<int?>(
             value: _filterMese,
