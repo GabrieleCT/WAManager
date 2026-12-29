@@ -298,7 +298,7 @@ class AllievoViewSet(viewsets.ModelViewSet):
                 from .google_contacts_service import delete_google_contact_for_allievo
                 res = delete_google_contact_for_allievo(allievo)
                 if res.get('success') and getattr(allievo, 'google_contact_id', None):
-                    allievo.google_contact_id = None
+                    allievo.google_contact_id = ''
                     allievo.save(update_fields=['google_contact_id'])
                 return Response(res)
             except Exception as e:
