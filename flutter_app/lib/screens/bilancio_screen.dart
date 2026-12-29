@@ -922,6 +922,9 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
     if (_riepilogo != null) {
       anniDisponibili.addAll(_riepilogo!.anni.where((y) => y >= 2026));
     }
+    if (_filterAnno != null && _filterAnno! >= 2026) {
+      anniDisponibili.add(_filterAnno!);
+    }
     final List<int> sortedAnni = anniDisponibili.toList()..sort((a, b) => b.compareTo(a));
 
     final Set<String> catSet = {..._categoriePredefinite};
