@@ -160,7 +160,9 @@ class _BilancioScreenState extends State<BilancioScreen> {
         ),
         body: TabBarView(
           children: [
-            const PrimaNotaCassaView(),
+            PrimaNotaCassaView(
+              selectedAnno: _selectedAnno,
+            ),
             BilancioMensileView(
               selectedAnno: _selectedAnno,
               onAnniLoaded: _onAnniLoaded,
@@ -183,7 +185,9 @@ class _BilancioScreenState extends State<BilancioScreen> {
 
 
 class PrimaNotaCassaView extends StatefulWidget {
-  const PrimaNotaCassaView({super.key});
+  final int? selectedAnno;
+
+  const PrimaNotaCassaView({super.key, this.selectedAnno});
 
   @override
   State<PrimaNotaCassaView> createState() => _PrimaNotaCassaViewState();
@@ -225,7 +229,22 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
   @override
   void initState() {
     super.initState();
+    if (widget.selectedAnno != null) {
+      _filterAnno = widget.selectedAnno;
+    }
     _loadData();
+  }
+
+  @override
+  void didUpdateWidget(covariant PrimaNotaCassaView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedAnno != widget.selectedAnno &&
+        widget.selectedAnno != null) {
+      setState(() {
+        _filterAnno = widget.selectedAnno;
+      });
+      _loadData();
+    }
   }
 
   @override
@@ -1341,7 +1360,22 @@ class _BilancioMensileViewState extends State<BilancioMensileView> {
   @override
   void initState() {
     super.initState();
+    if (widget.selectedAnno != null) {
+      _filterAnno = widget.selectedAnno;
+    }
     _loadData();
+  }
+
+  @override
+  void didUpdateWidget(covariant PrimaNotaCassaView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedAnno != widget.selectedAnno &&
+        widget.selectedAnno != null) {
+      setState(() {
+        _filterAnno = widget.selectedAnno;
+      });
+      _loadData();
+    }
   }
 
   @override
@@ -1974,7 +2008,22 @@ class _BilancioAnnualeViewState extends State<BilancioAnnualeView> {
   @override
   void initState() {
     super.initState();
+    if (widget.selectedAnno != null) {
+      _filterAnno = widget.selectedAnno;
+    }
     _loadData();
+  }
+
+  @override
+  void didUpdateWidget(covariant PrimaNotaCassaView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedAnno != widget.selectedAnno &&
+        widget.selectedAnno != null) {
+      setState(() {
+        _filterAnno = widget.selectedAnno;
+      });
+      _loadData();
+    }
   }
 
   @override
@@ -2581,7 +2630,22 @@ class _CategorieBilancioViewState extends State<CategorieBilancioView> {
   @override
   void initState() {
     super.initState();
+    if (widget.selectedAnno != null) {
+      _filterAnno = widget.selectedAnno;
+    }
     _loadData();
+  }
+
+  @override
+  void didUpdateWidget(covariant PrimaNotaCassaView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedAnno != widget.selectedAnno &&
+        widget.selectedAnno != null) {
+      setState(() {
+        _filterAnno = widget.selectedAnno;
+      });
+      _loadData();
+    }
   }
 
   @override
