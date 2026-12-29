@@ -713,7 +713,7 @@ class _PagamentiScreenState extends State<PagamentiScreen> {
       final resPn = await _api.inserisciRicevutaInCassa(
         nuovaRicevuta.id,
         categoria: 'Quote corsi',
-        descrizione: '${nuovaRicevuta.numeroDisplay} - ${nuovaRicevuta.intestatario}',
+        descrizione: 'Ricevuta ${nuovaRicevuta.numeroDisplay} - ${nuovaRicevuta.intestatario}',
       );
       if (resPn['success'] == true) {
         updateStep(1, 'success', 'Registrata in Prima Nota');
