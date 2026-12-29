@@ -229,22 +229,7 @@ class _PrimaNotaCassaViewState extends State<PrimaNotaCassaView> {
   @override
   void initState() {
     super.initState();
-    if (widget.selectedAnno != null) {
-      _filterAnno = widget.selectedAnno;
-    }
     _loadData();
-  }
-
-  @override
-  void didUpdateWidget(covariant PrimaNotaCassaView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedAnno != widget.selectedAnno &&
-        widget.selectedAnno != null) {
-      setState(() {
-        _filterAnno = widget.selectedAnno;
-      });
-      _loadData();
-    }
   }
 
   @override
@@ -1360,22 +1345,7 @@ class _BilancioMensileViewState extends State<BilancioMensileView> {
   @override
   void initState() {
     super.initState();
-    if (widget.selectedAnno != null) {
-      _filterAnno = widget.selectedAnno;
-    }
     _loadData();
-  }
-
-  @override
-  void didUpdateWidget(covariant PrimaNotaCassaView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedAnno != widget.selectedAnno &&
-        widget.selectedAnno != null) {
-      setState(() {
-        _filterAnno = widget.selectedAnno;
-      });
-      _loadData();
-    }
   }
 
   @override
@@ -2008,22 +1978,7 @@ class _BilancioAnnualeViewState extends State<BilancioAnnualeView> {
   @override
   void initState() {
     super.initState();
-    if (widget.selectedAnno != null) {
-      _filterAnno = widget.selectedAnno;
-    }
     _loadData();
-  }
-
-  @override
-  void didUpdateWidget(covariant PrimaNotaCassaView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedAnno != widget.selectedAnno &&
-        widget.selectedAnno != null) {
-      setState(() {
-        _filterAnno = widget.selectedAnno;
-      });
-      _loadData();
-    }
   }
 
   @override
@@ -2630,22 +2585,7 @@ class _CategorieBilancioViewState extends State<CategorieBilancioView> {
   @override
   void initState() {
     super.initState();
-    if (widget.selectedAnno != null) {
-      _filterAnno = widget.selectedAnno;
-    }
     _loadData();
-  }
-
-  @override
-  void didUpdateWidget(covariant PrimaNotaCassaView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedAnno != widget.selectedAnno &&
-        widget.selectedAnno != null) {
-      setState(() {
-        _filterAnno = widget.selectedAnno;
-      });
-      _loadData();
-    }
   }
 
   @override
