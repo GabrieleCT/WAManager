@@ -114,15 +114,22 @@ class _LezioniScreenState extends State<LezioniScreen> {
   }
 
   // ─── DIALOG NUOVA LEZIONE SINGOLA ─────────────────────────────
-  void _showAddLezioneDialog() {
-    String? selectedCorsoId = _corsi.isNotEmpty ? _corsi.first.id : null;
+  void _showAddLezioneDialog({String? preselectedCorsoId, String? preselectedTrimestre}) {
+    String? selectedCorsoId = preselectedCorsoId ?? (_corsi.isNotEmpty ? _corsi.first.id : null);
     String? selectedArgomentoId;
     DateTime selectedDate = DateTime.now();
     final titoloCtl = TextEditingController();
 
     void updateTitolo() {
       if (selectedCorsoId != null) {
-        titoloCtl.text = _calcolaTitoloNuovaLezione(selectedCorsoId!, selectedDate);
+        if (preselectedTrimestre != null && preselectedTrimestre.isNotEmpty && preselectedTrimestre != 'Altre Lezioni') {
+          final lezioniTrim = _lezioni.where((l) => l.corsoId == selectedCorsoId && l.titolo.contains(preselectedTrimestre)).length;
+          final nextNum = lezioniTrim + 1;
+          final tot = nextNum > 12 ? nextNum : 12;
+          titoloCtl.text = '$nextNum/$tot - $preselectedTrimestre';
+        } else {
+          titoloCtl.text = _calcolaTitoloNuovaLezione(selectedCorsoId!, selectedDate);
+        }
       }
     }
     
@@ -279,9 +286,6 @@ class _LezioniScreenState extends State<LezioniScreen> {
                     );
                     if (picked != null) {
                       setDlgState(() => selectedDate = picked);
-                      if (titoloCtl.text.toLowerCase().contains('trimestre') || titoloCtl.text.contains('/')) {
-                        titoloCtl.text = _calcolaTitoloNuovaLezione(l.corsoId, picked);
-                      }
                     }
                   },
                   borderRadius: BorderRadius.circular(8),
@@ -1173,27 +1177,6 @@ class _LezioniScreenState extends State<LezioniScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          FloatingActionButton.extended(
-            heroTag: 'fabTrimestre',
-            backgroundColor: Colors.deepPurple,
-            foregroundColor: Colors.white,
-            icon: const Icon(Icons.calendar_month),
-            label: const Text('Aggiungi Trimestre'),
-            onPressed: _showAddTrimestreWizard,
-          ),
-          const SizedBox(height: 10),
-          FloatingActionButton.extended(
-            heroTag: 'fabLezione',
-            icon: const Icon(Icons.add),
-            label: const Text('Singola Lezione'),
-            onPressed: _showAddLezioneDialog,
-          ),
-        ],
-      ),
       body: Column(
         children: [
           Padding(
@@ -1414,6 +1397,23 @@ class _LezioniScreenState extends State<LezioniScreen> {
                                                       trailing: Row(
                                                         mainAxisSize: MainAxisSize.min,
                                                         children: [
+                                                          TextButton.icon(
+                                                            style: TextButton.styleFrom(
+                                                              foregroundColor: Colors.deepPurple,
+                                                              visualDensity: VisualDensity.compact,
+                                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                            ),
+                                                            icon: const Icon(Icons.add_circle_outline, size: 16),
+                                                            label: const Text(
+                                                              'Aggiungi Lezione',
+                                                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                                            ),
+                                                            onPressed: () => _showAddLezioneDialog(
+                                                              preselectedCorsoId: corso.id,
+                                                              preselectedTrimestre: trimestreKey,
+                                                            ),
+                                                          ),
+                                                          const SizedBox(width: 4),
                                                           TextButton.icon(
                                                             style: TextButton.styleFrom(
                                                               foregroundColor: Colors.red.shade700,
